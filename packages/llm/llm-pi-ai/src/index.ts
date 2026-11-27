@@ -269,6 +269,12 @@ export function apply(ctx: Context, config: Config): void {
     onThinkingOmitted: ({ provider, model, count }) => {
       ctx.logger.debug(`llm-pi-ai: omitted stale thinking from ${count} assistant message(s) for route "${provider}/${model}"`)
     },
+    onOutputBudget: ({ provider, model, contextWindow, inputTokens, requestedMaxTokens, maxTokens, marginTokens }) => {
+      ctx.logger.debug(
+        `llm-pi-ai: fitted output cap for route "${provider}/${model}": ${requestedMaxTokens} -> ${maxTokens}`
+        + ` tokens (input ~${inputTokens}/${contextWindow}, margin ${marginTokens})`,
+      )
+    },
   })
   // Independent of the route set: signing in is what makes a route worth
   // adding, so the flows are offered before any profile names their provider.

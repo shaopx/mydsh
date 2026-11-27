@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { OutputBudgetDiagnostic } from '../src/output-budget.ts'
 
 const streamSimple = vi.hoisted(() => vi.fn())
 
@@ -18,7 +19,7 @@ import { memoryAuth } from './auth-double.ts'
 afterEach(() => { streamSimple.mockReset() })
 
 /** A hand-declared OpenAI-compatible route with one fully described model. */
-function gatewayAdapter(): PiAiAdapter {
+function gatewayAdapter(onOutputBudget?: (detail: OutputBudgetDiagnostic) => void): PiAiAdapter {
   return new PiAiAdapter({
     profiles: () => resolveProfiles({
       'local-gateway': {
@@ -29,15 +30,20 @@ function gatewayAdapter(): PiAiAdapter {
     }),
     resolveApiKey: () => Promise.resolve('test-key'),
     auth: memoryAuth(),
+    ...onOutputBudget === undefined ? {} : { onOutputBudget },
   })
 }
 
-async function drain(adapter: PiAiAdapter): Promise<StreamChunk[]> {
+async function drain(
+  adapter: PiAiAdapter,
+  options: { system?: string; maxTokens?: number } = {},
+): Promise<StreamChunk[]> {
   const chunks: StreamChunk[] = []
   for await (const chunk of adapter.stream({
     provider: 'local-gateway',
     model: 'local-model',
     messages: [],
+    ...options,
   })) chunks.push(chunk)
   return chunks
 }
@@ -71,5 +77,44 @@ describe('pi-ai SDK retry boundary', () => {
       contextWindow: 8192,
       maxTokens: 1024,
     })
+  })
+})
+
+describe('small-window output budgeting', () => {
+  it('sends the model capability unchanged when the whole window is free', async () => {
+    streamSimple.mockImplementation(() => { throw new Error('mock SDK boundary') })
+
+    await drain(gatewayAdapter())
+
+    expect(streamSimple.mock.calls[0]?.[2]).toMatchObject({ maxTokens: 1024 })
+  })
+
+  it('fits the completion into the window left by a long prompt', async () => {
+    streamSimple.mockImplementation(() => { throw new Error('mock SDK boundary') })
+
+    await drain(gatewayAdapter(), { system: 'x'.repeat(30_000) })
+
+    const sdkOptions = streamSimple.mock.calls[0]?.[2] as { maxTokens: number }
+    expect(sdkOptions.maxTokens).toBeGreaterThanOrEqual(1)
+    expect(sdkOptions.maxTokens).toBeLessThan(1024)
+  })
+
+  it('reports a clamped request through the diagnostic hook', async () => {
+    streamSimple.mockImplementation(() => { throw new Error('mock SDK boundary') })
+    const observed: OutputBudgetDiagnostic[] = []
+
+    await drain(gatewayAdapter((detail) => { observed.push(detail) }), { system: 'x'.repeat(30_000) })
+
+    expect(observed).toHaveLength(1)
+    expect(observed[0]).toMatchObject({ provider: 'local-gateway', model: 'local-model', contextWindow: 8192 })
+    expect(observed[0]?.maxTokens).toBeLessThan(1024)
+  })
+
+  it('never raises an explicit cap below the remaining capacity', async () => {
+    streamSimple.mockImplementation(() => { throw new Error('mock SDK boundary') })
+
+    await drain(gatewayAdapter(), { maxTokens: 64 })
+
+    expect(streamSimple.mock.calls[0]?.[2]).toMatchObject({ maxTokens: 64 })
   })
 })

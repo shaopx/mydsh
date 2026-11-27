@@ -65,6 +65,8 @@ import { toStreamChunks } from './stream.ts'
 import { bindThinkingToPrefix } from './prefix-binding.ts'
 import type { PrefixDigests } from './prefix-binding.ts'
 import type { PiAiRequestHeaderContext } from './types.ts'
+import { resolveOutputBudget } from './output-budget.ts'
+import type { OutputBudgetDiagnostic } from './output-budget.ts'
 
 /**
  * Initially active declaration added to an Anthropic request whose projected
@@ -135,6 +137,12 @@ export interface PiAiAdapterOptions {
    * conversation report them again.
    */
   onThinkingOmitted?: (detail: { provider: string; model: string; count: number }) => void
+  /**
+   * Observe one request whose completion cap had to be reduced to fit the
+   * model's window. Only clamped requests are reported, so a healthy large-
+   * context route produces no diagnostics.
+   */
+  onOutputBudget?: (detail: OutputBudgetDiagnostic) => void
 }
 
 /** The two auth injectables a pi-ai collection is built with. */
@@ -472,10 +480,31 @@ export class PiAiAdapter extends LlmAdapter {
       const { context, digest } = bindThinkingToPrefix(converted, model.api, prefixDigests, manualThinking, (count) => {
         this.config.onThinkingOmitted?.({ provider: options.provider, model: options.model, count })
       })
+      // A fixed completion cap cannot share one window with a growing history.
+      // Price the exact projected context and keep only the share that still
+      // fits. The fallback also covers pi-ai's own `model.maxTokens` default,
+      // which would otherwise bypass the request-level cap completely.
+      const requestedMaxTokens = options.maxTokens ?? model.maxTokens
+      const budget = resolveOutputBudget({
+        context,
+        contextWindow: model.contextWindow,
+        requestedMaxTokens,
+      })
+      if (budget.clamped) {
+        this.config.onOutputBudget?.({
+          provider: options.provider,
+          model: options.model,
+          contextWindow: model.contextWindow,
+          inputTokens: budget.inputTokens,
+          requestedMaxTokens,
+          maxTokens: budget.maxTokens,
+          marginTokens: budget.marginTokens,
+        })
+      }
       const events = snapshot.models.streamSimple(model, context, {
         ...profileOptions(profile, reasoning, apiKey),
         ...options.temperature === undefined ? {} : { temperature: options.temperature },
-        ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
+        maxTokens: budget.maxTokens,
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
         signal: watchdog.signal,
         headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
