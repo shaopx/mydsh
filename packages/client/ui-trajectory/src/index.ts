@@ -3,13 +3,13 @@ import { addAbortListener } from 'node:events'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { deriveEventMessage, foldSurface } from '@deepseek-ai/dsh-session'
+import { foldRequestHeader } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tool-executor-ptc'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { foldRequestHeader } from '@deepseek-ai/dsh-session'
+import { buildRequestDiagnostics, messagesForPrefix, sizeOf } from './request-diagnostics.ts'
 import type { SessionToolResultRequest, SessionToolResultValue } from './types.ts'
 
 export type { SessionToolResultRequest, SessionToolResultValue } from './types.ts'
@@ -109,6 +109,11 @@ export default class SessionToolResults extends TypertRemoteService {
     const lifetime = AbortSignal.any([signal, this.lifetime.signal])
     if (lifetime.aborted) return
     const session = this.ctx.sessions.get(request.sessionId)
+    // Reconstructing an arbitrary past step's model-visible prefix needs the
+    // complete event sequence up to that step: current surface/header
+    // projections describe only the latest state, and no paged historical
+    // reader is exposed to this host service yet.
+    // oxlint-disable-next-line typescript/no-deprecated -- Full step prefix needs the whole log; no paged reader is exposed yet.
     const events = session?.snapshotEvents()
     const start = events?.find(event => event.seq === request.seq)
     if (session !== undefined && events !== undefined && start?.type === 'step/start') {
@@ -116,33 +121,35 @@ export default class SessionToolResults extends TypertRemoteService {
       const boundary = tail.find(event => event.type === 'assistant/attempt' || event.type === 'assistant/message'
         || event.type === 'step/end' || event.type === 'turn/end')
       const prefix = events.filter(event => event.seq < (boundary?.seq ?? session.seq))
-      const surface = foldSurface(prefix, this.ctx.sessions.messageProjections)
-      const bySeq = new Map(prefix.map(event => [event.seq, event]))
-      const messages = surface.nodes.flatMap((seq) => {
-        const event = bySeq.get(seq)
-        const message = event === undefined ? null : deriveEventMessage(event, surface.projectedMessages)
-        return message === null ? [] : [message]
-      })
+      const messages = messagesForPrefix(prefix, this.ctx.sessions.messageProjections)
+      const header = foldRequestHeader(prefix)
       const end = tail.find(event => event.type === 'step/end'
         || event.type === 'turn/end' || event.type === 'step/start')
       const outcome = tail.filter(event => event.seq < (end?.seq ?? session.seq))
+      const turnEnd = tail.find(event => event.type === 'turn/end' && event.data.turn === start.data.turn)
+      const diagnostics = buildRequestDiagnostics({
+        allEvents: events, prefix, messages, header, stepStart: start,
+        end, outcome, turnEnd, messageProjections: this.ctx.sessions.messageProjections,
+      })
       yield { available: true, value: JSON.stringify({
         reconstruction: 'Session log input before the first attempt; provider wire transformations are not included.',
+        diagnostics,
         step: start.data,
-        header: foldRequestHeader(prefix),
+        header,
         messages,
-        messageSizes: messages.map((message, index) => ({
-          index, role: message.role, characters: JSON.stringify(message).length,
-        })),
+        messageSizes: messages.map((message, index) => {
+          const size = sizeOf(message)
+          return { index, role: message.role, characters: size.characters, utf8Bytes: size.utf8Bytes }
+        }),
         attemptsAndOutput: outcome,
         end,
-        turnEnd: tail.find(event => event.type === 'turn/end' && event.data.turn === start.data.turn),
+        turnEnd,
       }, null, 2) }
-      if (!lifetime.aborted) {
-        const cancelled = Promise.withResolvers<void>()
-        using _abort = addAbortListener(lifetime, () => { cancelled.resolve() })
-        await cancelled.promise
-      }
+      // addAbortListener invokes the listener on the next tick even when the
+      // signal is already aborted, so this cannot hang on a late cancellation.
+      const cancelled = Promise.withResolvers<void>()
+      using _abort = addAbortListener(lifetime, () => { cancelled.resolve() })
+      await cancelled.promise
       return
     }
     const state = this.forRequest(request)

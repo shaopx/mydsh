@@ -5,12 +5,13 @@ import { expect, it, onTestFinished } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createAssistantMessage } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import type { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import SessionToolResults, { type Config } from '../src/index.ts'
+import type { SessionToolResultValue } from '../src/types.ts'
 
 async function setup(value: JsonValue = { answer: 42 }, config: Partial<Config> = {}) {
   const ctx = new Context()
@@ -45,9 +46,11 @@ async function setup(value: JsonValue = { answer: 42 }, config: Partial<Config> 
   }
   function watch(seq: number, sessionId = agent.session.id) {
     const abort = new AbortController()
-    const iterator = results.watch({ sessionId, seq }, abort.signal)[Symbol.asyncIterator]()
-    onTestFinished(async () => { abort.abort(); await iterator.return?.() })
-    return iterator
+    // The remote method is declared as AsyncIterable, whose iterator defaults
+    // its return type to `any`; the host-side generator actually ends cleanly.
+    const stream = results.watch({ sessionId, seq }, abort.signal) as AsyncGenerator<SessionToolResultValue, undefined>
+    onTestFinished(async () => { abort.abort(); await stream.return(undefined) })
+    return stream
   }
   return { ctx, results, feature, agent, owner, execute, watch }
 }
@@ -164,7 +167,7 @@ it('does not let closing one inspector discard values used by another', async ()
   const event = await execute()
   const first = watch(event.seq)
   await first.next()
-  await first.return?.()
+  await first.return(undefined)
   expect((await watch(event.seq).next()).value).toEqual({ available: true, value: { answer: 42 } })
 })
 
@@ -180,7 +183,7 @@ it('publishes a committed value to concurrent observers and releases only the cl
   const second = watch(seq)
   expect((await first.next()).value).toEqual({ available: false })
   expect((await second.next()).value).toEqual({ available: false })
-  await first.return?.()
+  await first.return(undefined)
   const changed = second.next()
   agent.session.append('tool/ptc-dispatch', {
     rootCallId: brandString<ToolCallId>('observed'), parentCallId: brandString<ToolCallId>('observed'), subCallId: callId,
@@ -284,7 +287,86 @@ it.each([false, true])('inspects the input independently of assistant success (%
   if (frame?.available !== true || typeof frame.value !== 'string') throw new Error('request inspection missing')
   expect(frame.value).toContain('large input retained')
   expect(frame.value).toContain('4096')
-  const snapshot: { messages: unknown[]; attemptsAndOutput: unknown[] } = JSON.parse(frame.value)
+  const snapshot = JSON.parse(frame.value) as { messages: unknown[]; attemptsAndOutput: unknown[] }
   expect(JSON.stringify(snapshot.messages)).not.toContain('response-only-text')
   expect(JSON.stringify(snapshot.attemptsAndOutput)).toContain(succeeded ? 'response-only-text' : 'assistant/attempt')
+})
+
+it('labels reconstructed diagnostics and never presents characters as tokens', async () => {
+  const { agent, watch } = await setup(null)
+  const session = agent.session
+  session.append('turn/start', { turn: 1 })
+  const start = session.append('step/start', { turn: 1, step: 1 })
+  session.append('request/context', { provider: 'local', model: 'small', contextWindow: 32768 })
+  session.append('request/header', {
+    header: { config: { provider: 'local', model: 'small', maxTokens: 4768 } },
+    reason: 'initial',
+  })
+  session.append('user/message', {
+    id: brandString<MessageId>('diag-input'), source: { kind: 'user' },
+    role: 'user', content: [{ type: 'text', text: '中文 and emoji 🧪' }],
+  }, { surfaceOp: 'append' })
+  session.append('tool/result', {
+    turn: 1, step: 1,
+    message: createToolResultMessage({
+      callId: brandString<ToolCallId>('diag-call'),
+      content: [{ type: 'text', text: '工具结果' }],
+      isError: false,
+    }),
+  }, { surfaceOp: 'append' })
+  session.append('assistant/message', {
+    turn: 1, step: 1, stream: [],
+    message: createAssistantMessage({
+      content: [{ type: 'text', text: 'truncated' }],
+      source: { provider: 'local', model: 'small' },
+    }),
+    usage: { inputTokens: 28029, outputTokens: 4768 },
+  }, { surfaceOp: 'append' })
+  session.append('step/end', { turn: 1, step: 1 })
+  session.append('turn/end', { turn: 1, reason: { kind: 'max-tokens' } })
+
+  const frame = (await watch(start.seq).next()).value
+  if (frame?.available !== true || typeof frame.value !== 'string') throw new Error('request inspection missing')
+  const snapshot = JSON.parse(frame.value) as {
+    diagnostics: {
+      capture: { wireRequest: string }
+      units: { tokens: string }
+      model: { declaredContextWindow: number }
+      outputBudget: { requestedMaxTokens: number; adjustedMaxTokens: string }
+      occupancy: { cappedAt100: boolean; note: string }
+      input: {
+        byRole: { role: string; characters: number; utf8Bytes: number }[]
+        byCategory: { category: string; characters: number }[]
+        bySourceKind: { sourceKind: string; characters: number }[]
+        totals: { characters: number; utf8Bytes: number }
+        deltaFromPreviousRequest: unknown
+      }
+      outcome: { status: string; usage: unknown[]; providerErrorBody: string }
+      wire: { serializedBody: string }
+    }
+    messageSizes: { characters: number; utf8Bytes: number }[]
+  }
+  expect(snapshot.diagnostics.capture.wireRequest).toBe('not captured')
+  expect(snapshot.diagnostics.units.tokens).toContain('unavailable')
+  expect(snapshot.diagnostics.model.declaredContextWindow).toBe(32768)
+  expect(snapshot.diagnostics.outputBudget.requestedMaxTokens).toBe(4768)
+  expect(snapshot.diagnostics.outputBudget.adjustedMaxTokens).toBe('not recorded')
+  expect(snapshot.diagnostics.occupancy.cappedAt100).toBe(true)
+  expect(snapshot.diagnostics.occupancy.note).toContain('NOT live server')
+  expect(snapshot.diagnostics.wire.serializedBody).toBe('not captured')
+  const userRole = snapshot.diagnostics.input.byRole.find(row => row.role === 'user')
+  expect(userRole?.utf8Bytes).toBeGreaterThan(userRole?.characters ?? 0)
+  expect(snapshot.diagnostics.input.byCategory.map(row => row.category)).toEqual(
+    expect.arrayContaining(['user', 'tool result']),
+  )
+  expect(snapshot.diagnostics.input.bySourceKind.map(row => row.sourceKind)).toEqual(
+    expect.arrayContaining(['user', 'tool']),
+  )
+  expect(snapshot.diagnostics.input.totals.characters).toBeGreaterThan(0)
+  expect(snapshot.messageSizes[0]?.utf8Bytes).toBeGreaterThan(0)
+  expect(snapshot.diagnostics.input.deltaFromPreviousRequest).toBeNull()
+  expect(snapshot.diagnostics.outcome.status).toBe('max-tokens')
+  expect(snapshot.diagnostics.outcome.usage).toHaveLength(1)
+  expect(JSON.stringify(snapshot.diagnostics.outcome.usage)).toContain('28029')
+  expect(snapshot.diagnostics.outcome.providerErrorBody).toBe('not captured')
 })
