@@ -1091,6 +1091,24 @@ describe('TrajectoryTable', () => {
     expect(screen.getByText('API key is invalid')).toBeTruthy()
   })
 
+  it('opens the logged input when a failed request has no assistant result', () => {
+    const watch = vi.fn((_seq: number, publish: (value: import('@deepseek-ai/dsh-util-values').JsonValue | undefined) => void) => {
+      publish('{"messages":["failed request input"],"maxTokens":4096}')
+      return () => {}
+    })
+    render(<TrajectoryTable turns={[{
+      turn: 1, groups: [{ title: 'Step 1', cells: [{
+        index: 1, kind: 'message', text: '', requestOnly: true, isError: true, timeSeconds: 0,
+      }] }],
+    }]} requestNumbers={[{
+      turn: 1, step: 1, seq: 42, group: 'Step 1', number: 1, status: 'error',
+    }]} {...FOLD_PROPS} watchToolResult={watch} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Request #1' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Input' }))
+    expect(watch.mock.calls[0]?.[0]).toBe(42)
+    expect(screen.getByText(/failed request input/)).toBeTruthy()
+  })
+
   it('shows the custom role tooltip only from the responsive icon', () => {
     const view = render(<TrajectoryTable turns={TURNS} {...FOLD_PROPS} />)
     const toolTag = view.container.querySelector<HTMLElement>('[data-role-kind="tool"]')

@@ -5,7 +5,8 @@ import { expect, it, onTestFinished } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createAssistantMessage } from '@deepseek-ai/dsh-llm'
+import type { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -251,4 +252,39 @@ it('discards pending PTC values if the Session unloads before its result is comm
     name: 'value', arguments: {}, content: [{ type: 'text', text: 'rendered' }], isError: false,
   })
   expect((await watch(committed.seq).next()).value).toEqual({ available: false })
+})
+
+
+it.each([false, true])('inspects the input independently of assistant success (%s)', async (succeeded) => {
+  const { agent, watch } = await setup(null)
+  const session = agent.session
+  session.append('turn/start', { turn: 1 })
+  const start = session.append('step/start', { turn: 1, step: 1 })
+  session.append('request/header', {
+    header: { config: { provider: 'local', model: 'small', maxTokens: 4096 } },
+    reason: 'initial',
+  })
+  session.append('user/message', {
+    id: brandString<MessageId>('input'), source: { kind: 'user' },
+    role: 'user', content: [{ type: 'text', text: 'large input retained' }],
+  }, { surfaceOp: 'append' })
+  if (succeeded) {
+    session.append('assistant/message', {
+      turn: 1, step: 1, stream: [],
+      message: createAssistantMessage({
+        content: [{ type: 'text', text: 'response-only-text' }],
+        source: { provider: 'local', model: 'small' },
+      }),
+    }, { surfaceOp: 'append' })
+  } else {
+    session.append('assistant/attempt', { turn: 1, step: 1, stream: [] })
+  }
+  const frame = (await watch(start.seq).next()).value
+  expect(frame?.available).toBe(true)
+  if (frame?.available !== true || typeof frame.value !== 'string') throw new Error('request inspection missing')
+  expect(frame.value).toContain('large input retained')
+  expect(frame.value).toContain('4096')
+  const snapshot: { messages: unknown[]; attemptsAndOutput: unknown[] } = JSON.parse(frame.value)
+  expect(JSON.stringify(snapshot.messages)).not.toContain('response-only-text')
+  expect(JSON.stringify(snapshot.attemptsAndOutput)).toContain(succeeded ? 'response-only-text' : 'assistant/attempt')
 })

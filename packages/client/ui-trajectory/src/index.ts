@@ -1,13 +1,15 @@
-/** Trajectory Host inspector retaining tool values only for live Session instances. */
+/** Trajectory Host inspection of selected request logs and live tool results. */
 import { addAbortListener } from 'node:events'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
+import { deriveEventMessage, foldSurface } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tool-executor-ptc'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { foldRequestHeader } from '@deepseek-ai/dsh-session'
 import type { SessionToolResultRequest, SessionToolResultValue } from './types.ts'
 
 export type { SessionToolResultRequest, SessionToolResultValue } from './types.ts'
@@ -94,11 +96,11 @@ export default class SessionToolResults extends TypertRemoteService {
   }
 
   /**
-   * Observe one committed result without loading a Session or reading its history.
-   * Values disappear on count eviction or when the exact Session instance leaves
-   * the registry. A cold read stays unavailable; opening a new stream observes
-   * the current instance. Inspection does not extend a result's retention.
-   * @param request - Authorized Session identity and durable result event sequence.
+   * Inspect one loaded Session's step input or transient tool result.
+   * A step/start sequence reconstructs the first attempt from its log prefix
+   * and retains that snapshot until cancellation. Other sequences observe tool
+   * values until eviction or Session disposal. A cold read stays unavailable.
+   * @param request - Authorized Session identity and step/start or result event sequence.
    * @param signal - Remote consumer lifetime.
    * @returns Current availability and changes until cancellation or service disposal.
    */
@@ -106,6 +108,43 @@ export default class SessionToolResults extends TypertRemoteService {
   async *watch(request: SessionToolResultRequest, signal: AbortSignal): AsyncIterable<SessionToolResultValue> {
     const lifetime = AbortSignal.any([signal, this.lifetime.signal])
     if (lifetime.aborted) return
+    const session = this.ctx.sessions.get(request.sessionId)
+    const events = session?.snapshotEvents()
+    const start = events?.find(event => event.seq === request.seq)
+    if (session !== undefined && events !== undefined && start?.type === 'step/start') {
+      const tail = events.filter(event => event.seq > start.seq)
+      const boundary = tail.find(event => event.type === 'assistant/attempt' || event.type === 'assistant/message'
+        || event.type === 'step/end' || event.type === 'turn/end')
+      const prefix = events.filter(event => event.seq < (boundary?.seq ?? session.seq))
+      const surface = foldSurface(prefix, this.ctx.sessions.messageProjections)
+      const bySeq = new Map(prefix.map(event => [event.seq, event]))
+      const messages = surface.nodes.flatMap((seq) => {
+        const event = bySeq.get(seq)
+        const message = event === undefined ? null : deriveEventMessage(event, surface.projectedMessages)
+        return message === null ? [] : [message]
+      })
+      const end = tail.find(event => event.type === 'step/end'
+        || event.type === 'turn/end' || event.type === 'step/start')
+      const outcome = tail.filter(event => event.seq < (end?.seq ?? session.seq))
+      yield { available: true, value: JSON.stringify({
+        reconstruction: 'Session log input before the first attempt; provider wire transformations are not included.',
+        step: start.data,
+        header: foldRequestHeader(prefix),
+        messages,
+        messageSizes: messages.map((message, index) => ({
+          index, role: message.role, characters: JSON.stringify(message).length,
+        })),
+        attemptsAndOutput: outcome,
+        end,
+        turnEnd: tail.find(event => event.type === 'turn/end' && event.data.turn === start.data.turn),
+      }, null, 2) }
+      if (!lifetime.aborted) {
+        const cancelled = Promise.withResolvers<void>()
+        using _abort = addAbortListener(lifetime, () => { cancelled.resolve() })
+        await cancelled.promise
+      }
+      return
+    }
     const state = this.forRequest(request)
     let update = Promise.withResolvers<void>()
     const changed = (seq?: number): void => {

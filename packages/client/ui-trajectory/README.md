@@ -122,3 +122,5 @@ These limits define what the view can show while work is in flight; they are cur
 None.
 
 </details>
+
+Request Input inspection is available for failed and successful assistant steps. It reconstructs the first attempt input from the durable Session prefix and shows the header, complete effective messages, per-message character counts, recorded attempts and output, and the step boundary. Provider wire transformations and exact tokenizer counts are not included. The Session must be loaded; the inspector retains only the selected value until closed.

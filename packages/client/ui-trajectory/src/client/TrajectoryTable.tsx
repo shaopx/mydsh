@@ -237,6 +237,7 @@ const SYSTEM_UPDATE_TABS: readonly DetailTabItem[] = [
   ...SYSTEM_PROMPT_TABS,
 ]
 const REQUEST_TABS: readonly DetailTabItem[] = [
+  { id: 'input', labelKey: 'column.input' },
   { id: 'overview', labelKey: 'tab.summary' },
   { id: 'options', labelKey: 'tab.options' },
   { id: 'usage', labelKey: 'tab.usage' },
@@ -2158,7 +2159,13 @@ export function TrajectoryTable({
   const selected = selectedTemplate === undefined
     ? undefined
     : currentRecord(selectedTemplate)
-  const resultSeq = activeTab === 'output' ? selected?.cell.resultSeq : undefined
+  const selectedRequestInfo = selectedRequest === null
+    ? undefined
+    : sessionRequestNumbers?.find(request =>
+      requestIdentity(request) === selectedRequest.identity)
+  const resultSeq = activeTab === 'input' && selectedRequestInfo?.purpose !== 'compaction'
+    ? selectedRequestInfo?.seq
+    : activeTab === 'output' ? selected?.cell.resultSeq : undefined
   const [liveResult, setLiveResult] = useState<{ seq: number; owner: WatchToolResult; value: JsonValue | undefined }>()
   useEffect(() => {
     setLiveResult(undefined)
@@ -2290,10 +2297,6 @@ export function TrajectoryTable({
   const selectedSystemPrompt = selectedPrompt?.system ?? selected?.cell.systemPromptDetail
   const promptSelected = selectedSystemPrompt !== undefined
   const selectedState = selected === undefined ? undefined : stateOf(selected)
-  const selectedRequestInfo = selectedRequest === null
-    ? undefined
-    : sessionRequestNumbers?.find(request =>
-      requestIdentity(request) === selectedRequest.identity)
   const selectedRequestRecordTemplates = useMemo(() => selectedRequestInfo === undefined
     ? []
     : allRecords.filter(record =>
@@ -2356,7 +2359,8 @@ export function TrajectoryTable({
     ? selected?.section
     : selectedRequestRecords[0]?.section
   const selectedTabs = selectedRequestInfo !== undefined
-    ? REQUEST_TABS.filter(tab => tab.id !== 'options' || selectedRequestOptions !== undefined)
+    ? REQUEST_TABS.filter(tab => (tab.id !== 'options' || selectedRequestOptions !== undefined)
+      && (tab.id !== 'input' || selectedRequestInfo.purpose !== 'compaction'))
     : selected === undefined ? [] : detailTabs(selected)
   const selectedParents: ParentRecords = selected === undefined
     ? {}
@@ -3287,6 +3291,11 @@ export function TrajectoryTable({
                   </OverviewSection>
                 </div>
               </>
+            )}
+            {selectedRequestInfo !== undefined && activeTab === 'input' && (
+              <pre className={css.payload}>
+                {typeof resultValue === 'string' ? resultValue : t('request.noContent')}
+              </pre>
             )}
             {selectedRequestInfo !== undefined && activeTab === 'options' && (
               <RequestOptions options={selectedRequestOptions} stringWrapping={stringWrapping} t={t} />
