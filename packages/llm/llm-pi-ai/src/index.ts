@@ -269,10 +269,13 @@ export function apply(ctx: Context, config: Config): void {
     onThinkingOmitted: ({ provider, model, count }) => {
       ctx.logger.debug(`llm-pi-ai: omitted stale thinking from ${count} assistant message(s) for route "${provider}/${model}"`)
     },
-    onOutputBudget: ({ provider, model, contextWindow, inputTokens, requestedMaxTokens, maxTokens, marginTokens }) => {
+    onOutputBudget: ({
+      provider, model, contextWindow, inputTokens, requestedMaxTokens,
+      maxTokens, availableTokens, marginTokens, insufficient,
+    }) => {
       ctx.logger.debug(
-        `llm-pi-ai: fitted output cap for route "${provider}/${model}": ${requestedMaxTokens} -> ${maxTokens}`
-        + ` tokens (input ~${inputTokens}/${contextWindow}, margin ${marginTokens})`,
+        `llm-pi-ai: output budget for route "${provider}/${model}": ${requestedMaxTokens} -> ${maxTokens}`
+        + ` tokens (input ~${inputTokens}/${contextWindow}, available ${availableTokens}, margin ${marginTokens}, insufficient=${insufficient})`,
       )
     },
   })

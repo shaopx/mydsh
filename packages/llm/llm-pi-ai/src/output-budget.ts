@@ -38,6 +38,18 @@ export const DEFAULT_SAFETY_MARGIN_RATIO = 0.03
 /** Absolute floor for the drift reserve on very small windows. */
 export const DEFAULT_MIN_SAFETY_MARGIN_TOKENS = 512
 
+/**
+ * Smallest completion worth dispatching. Below this, clamping cannot rescue
+ * the request: the model stops with `finish_reason: "length"` after a handful
+ * of tokens, and the agent records that as a sticky `max-tokens` turn end that
+ * the UI, SDK and downstream drivers all treat as failure. A one-token cap is
+ * strictly worse than leaving the caller's cap alone, because an oversized
+ * input is the real problem (compaction owns it) and a gateway 400 is an
+ * actionable error. It also keeps routes working when the declared capacity
+ * understates the gateway's real window — a common small-context setup error.
+ */
+export const MIN_USEFUL_COMPLETION_TOKENS = 512
+
 /** Inputs needed to size one request's completion budget. */
 export interface OutputBudgetInput {
   /** The exact pi-ai context (system prompt, messages, tools) about to be sent. */
@@ -50,7 +62,7 @@ export interface OutputBudgetInput {
 
 /** The resolved cap plus the figures that produced it, for diagnostics. */
 export interface OutputBudget {
-  /** Value to send as `max_tokens`; never lets input + output exceed the window. */
+  /** Value to send as `max_tokens`; never lets a viable request overflow the window. */
   readonly maxTokens: number
   /** Estimated input tokens, including framing. */
   readonly inputTokens: number
@@ -60,6 +72,8 @@ export interface OutputBudget {
   readonly marginTokens: number
   /** Whether the caller's cap had to be reduced. */
   readonly clamped: boolean
+  /** Headroom cannot fund a usable completion, so the cap was left untouched. */
+  readonly insufficient: boolean
 }
 
 /**
@@ -83,8 +97,9 @@ export function estimateRequestTokens(context: PiContext): number {
  *
  * The drift reserve is `max(minMarginTokens, ceil(contextWindow * marginRatio))`.
  * The completion then takes `min(requestedMaxTokens, contextWindow - input -
- * reserve)`, floored at one token so a nearly full conversation still produces
- * a well-formed request rather than an invalid `max_tokens: 0`.
+ * reserve)`. When that remainder is below {@link MIN_USEFUL_COMPLETION_TOKENS}
+ * the cap is left untouched instead of being shrunk to a token or two, because
+ * no output cap can repair an input that already fills the declared window.
  * @param input - projected context, model capacity and caller's cap.
  * @returns the cap to dispatch and the figures behind it.
  */
@@ -96,17 +111,32 @@ export function resolveOutputBudget(input: OutputBudgetInput): OutputBudget {
     Math.ceil(contextWindow * DEFAULT_SAFETY_MARGIN_RATIO),
   )
   const remaining = contextWindow - inputTokens - marginTokens
-  const maxTokens = Math.max(1, Math.min(requestedMaxTokens, remaining))
+  const availableTokens = Math.max(0, remaining)
+  // A projected input at (or beyond) the declared window is a compaction
+  // problem, not a completion-cap problem. Dispatching `max_tokens: 1` only
+  // guarantees an immediate length truncation and a sticky failed turn.
+  if (remaining < MIN_USEFUL_COMPLETION_TOKENS) {
+    return {
+      maxTokens: requestedMaxTokens,
+      inputTokens,
+      availableTokens,
+      marginTokens,
+      clamped: false,
+      insufficient: true,
+    }
+  }
+  const maxTokens = Math.min(requestedMaxTokens, remaining)
   return {
     maxTokens,
     inputTokens,
-    availableTokens: Math.max(0, remaining),
+    availableTokens,
     marginTokens,
     clamped: maxTokens < requestedMaxTokens,
+    insufficient: false,
   }
 }
 
-/** One request whose completion cap was reduced, reported for diagnostics. */
+/** One request whose completion cap was reduced, or could not be fitted. */
 export interface OutputBudgetDiagnostic {
   readonly provider: string
   readonly model: string
@@ -114,5 +144,7 @@ export interface OutputBudgetDiagnostic {
   readonly inputTokens: number
   readonly requestedMaxTokens: number
   readonly maxTokens: number
+  readonly availableTokens: number
   readonly marginTokens: number
+  readonly insufficient: boolean
 }

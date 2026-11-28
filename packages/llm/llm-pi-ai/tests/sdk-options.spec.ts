@@ -92,7 +92,7 @@ describe('small-window output budgeting', () => {
   it('fits the completion into the window left by a long prompt', async () => {
     streamSimple.mockImplementation(() => { throw new Error('mock SDK boundary') })
 
-    await drain(gatewayAdapter(), { system: 'x'.repeat(30_000) })
+    await drain(gatewayAdapter(), { system: 'x'.repeat(28_000) })
 
     const sdkOptions = streamSimple.mock.calls[0]?.[2] as { maxTokens: number }
     expect(sdkOptions.maxTokens).toBeGreaterThanOrEqual(1)
@@ -103,7 +103,7 @@ describe('small-window output budgeting', () => {
     streamSimple.mockImplementation(() => { throw new Error('mock SDK boundary') })
     const observed: OutputBudgetDiagnostic[] = []
 
-    await drain(gatewayAdapter((detail) => { observed.push(detail) }), { system: 'x'.repeat(30_000) })
+    await drain(gatewayAdapter((detail) => { observed.push(detail) }), { system: 'x'.repeat(28_000) })
 
     expect(observed).toHaveLength(1)
     expect(observed[0]).toMatchObject({ provider: 'local-gateway', model: 'local-model', contextWindow: 8192 })
@@ -116,5 +116,16 @@ describe('small-window output budgeting', () => {
     await drain(gatewayAdapter(), { maxTokens: 64 })
 
     expect(streamSimple.mock.calls[0]?.[2]).toMatchObject({ maxTokens: 64 })
+  })
+
+  it('keeps the cap instead of emitting a one-token completion on a full window', async () => {
+    streamSimple.mockImplementation(() => { throw new Error('mock SDK boundary') })
+    const observed: OutputBudgetDiagnostic[] = []
+
+    await drain(gatewayAdapter((detail) => { observed.push(detail) }), { system: 'x'.repeat(30_000) })
+
+    expect(streamSimple.mock.calls[0]?.[2]).toMatchObject({ maxTokens: 1024 })
+    expect(observed).toHaveLength(1)
+    expect(observed[0]).toMatchObject({ insufficient: true, maxTokens: 1024, contextWindow: 8192 })
   })
 })

@@ -490,7 +490,7 @@ export class PiAiAdapter extends LlmAdapter {
         contextWindow: model.contextWindow,
         requestedMaxTokens,
       })
-      if (budget.clamped) {
+      if (budget.clamped || budget.insufficient) {
         this.config.onOutputBudget?.({
           provider: options.provider,
           model: options.model,
@@ -498,7 +498,9 @@ export class PiAiAdapter extends LlmAdapter {
           inputTokens: budget.inputTokens,
           requestedMaxTokens,
           maxTokens: budget.maxTokens,
+          availableTokens: budget.availableTokens,
           marginTokens: budget.marginTokens,
+          insufficient: budget.insufficient,
         })
       }
       const events = snapshot.models.streamSimple(model, context, {
