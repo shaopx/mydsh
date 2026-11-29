@@ -261,6 +261,8 @@ describe('SidebarRoot shell', () => {
   it('renders generic brand fallbacks when no package fills the slots', () => {
     vi.stubEnv('DSH_CLIENT_COMMIT_HASH', '0123456')
     vi.stubEnv('DSH_CLIENT_GIT_DIRTY', 'true')
+    const packagedAt = '2026-11-28T14:00:00Z'
+    vi.stubEnv('DSH_CLIENT_PACKAGED_AT', packagedAt)
     vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3-rc.4')
     const { container } = render(<SidebarRoot
       drawer={false}
@@ -278,15 +280,12 @@ describe('SidebarRoot shell', () => {
     />)
 
     expect(screen.getByText('MyDSH Local Build')).toBeTruthy()
-    expect(screen.getByText('1.2.3-rc.4-0123456-dirty')).toBeTruthy()
+    expect(screen.getByText(`${new Date(packagedAt).toLocaleString(undefined, { hour12: false })}`)).toBeTruthy()
     expect(container.querySelector('svg')).not.toBeNull()
   })
 
-  it.each([
-    [{ DSH_CLIENT_VERSION: '1.2.3' }, '1.2.3'],
-    [{ DSH_CLIENT_COMMIT_HASH: 'abcdef0', DSH_CLIENT_VERSION: '1.2.3' }, '1.2.3-abcdef0'],
-  ])('omits unavailable build-version suffixes from %j', (environment, expected) => {
-    for (const [name, value] of Object.entries(environment)) vi.stubEnv(name, value)
+  it('omits the badge when the build time is unavailable', () => {
+    vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3')
     render(<SidebarRoot
       drawer={false}
       collapsed={false} width={300}
@@ -303,13 +302,15 @@ describe('SidebarRoot shell', () => {
     />)
 
     expect(screen.getByText('MyDSH Local Build')).toBeTruthy()
-    expect(screen.getByText(expected)).toBeTruthy()
+    expect(document.querySelector('[data-copy-version]')).toBeNull()
   })
 
   it.each([false, true])('copies the local-build version from the fallback mark and name (darwin=%s)', async (darwin) => {
     if (darwin) document.documentElement.dataset.platform = 'darwin'
     vi.stubEnv('DSH_CLIENT_COMMIT_HASH', 'abcdef0')
-    vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3')
+    const packagedAt = '2026-11-28T14:00:00Z'
+    vi.stubEnv('DSH_CLIENT_PACKAGED_AT', packagedAt)
+    const timestamp = new Date(packagedAt).toLocaleString(undefined, { hour12: false })
     const writeText = vi.fn<(text: string) => Promise<void>>()
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error('denied'))
@@ -334,16 +335,16 @@ describe('SidebarRoot shell', () => {
 
     const copiedToasts = () => screen.queryAllByRole('alert').map(toast => toast.textContent)
     await act(async () => { fireEvent.click(screen.getByText('MyDSH Local Build')) })
-    expect(writeText).toHaveBeenLastCalledWith('1.2.3-abcdef0')
+    expect(writeText).toHaveBeenLastCalledWith(timestamp)
     expect(copiedToasts()).toEqual(['Version copied'])
     // The brand itself keeps its title and version.
     expect(screen.getByText('MyDSH Local Build')).toBeTruthy()
-    expect(screen.getByText('1.2.3-abcdef0')).toBeTruthy()
+    expect(screen.getByText(timestamp)).toBeTruthy()
     act(() => { vi.advanceTimersByTime(4000) })
     expect(copiedToasts()).toEqual([])
 
     // A refused write claims no success.
-    await act(async () => { fireEvent.click(screen.getByText('1.2.3-abcdef0')) })
+    await act(async () => { fireEvent.click(screen.getByText(timestamp)) })
     expect(copiedToasts()).toEqual([])
 
     // The fallback mark copies too, and its click still reaches document.

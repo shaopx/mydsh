@@ -206,6 +206,7 @@ export function resolveClientBuildEnvironment(
       DSH_CLIENT_VERSION: version,
       ...(profile === 'official' ? OFFICIAL_CLIENT_BUILD_ENVIRONMENT : {
         DSH_CLIENT_BUILD_PROFILE: 'local',
+        ...(environment.DSH_CLIENT_PACKAGED_AT ? { DSH_CLIENT_PACKAGED_AT: environment.DSH_CLIENT_PACKAGED_AT } : {}),
         ...(environment.DSH_CLIENT_GIT_DIRTY === 'true' ? { DSH_CLIENT_GIT_DIRTY: 'true' } : {}),
       }),
     }

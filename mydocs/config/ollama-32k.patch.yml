@@ -1,0 +1,30 @@
+- id: llm-pi-ai
+  config:
+    providers:
+      local-ollama:
+        displayName: 本机 Ollama
+        api: openai-completions
+        baseURL: http://127.0.0.1:11434/v1
+        headers:
+          Authorization: Bearer ollama
+        models:
+          - id: mycodex-qwen3-coder-32k:latest
+            name: Qwen3 Coder 30B · 本地 32K
+            contextWindow: 32768
+            maxTokens: 4096
+            input: [text]
+
+- id: agent-default-model
+  config:
+    provider: local-ollama
+    model: mycodex-qwen3-coder-32k:latest
+
+- id: compaction-basic
+  config:
+    modelPolicies:
+      - provider: local-ollama
+        model: mycodex-qwen3-coder-32k:latest
+        thresholdRatio: 0.65
+        headroomTokens: 4096
+        retainTokens: 4096
+        maxTokens: 2048
