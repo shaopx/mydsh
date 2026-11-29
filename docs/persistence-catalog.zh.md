@@ -33,6 +33,7 @@
 | `event:assistant/message` | event | `1033093edd0db80ff410e00830b523405e00bb0c7684948e531ff65095799625` | [`{ type: "assistant/message" }`](#persistence-type-sha256-1033093edd0db80ff410e00830b523405e00bb0c7684948e531ff65095799625) |
 | `event:command/done` | event | `15196447222782e773eb943c92b18316ce96b9af0f0cfddb6e57ba8274ecc5ff` | [`{ type: "command/done" }`](#persistence-type-sha256-15196447222782e773eb943c92b18316ce96b9af0f0cfddb6e57ba8274ecc5ff) |
 | `event:command/run` | event | `37184378c6439257d105c4e2022d80fc9c3a3f7c7f6ac661b00bc9f18d871006` | [`{ type: "command/run" }`](#persistence-type-sha256-37184378c6439257d105c4e2022d80fc9c3a3f7c7f6ac661b00bc9f18d871006) |
+| `event:compaction/decision` | event | `facaf01a3d28917542a2ef7169da6bfb472467a983b0711c20b20ede5e61f4fa` | [`{ type: "compaction/decision" }`](#persistence-type-sha256-facaf01a3d28917542a2ef7169da6bfb472467a983b0711c20b20ede5e61f4fa) |
 | `event:compaction/end` | event | `b0127044ab31a702bddfd785d345f5abd7a70876746e895ce443afa3e60ddf2d` | [`{ type: "compaction/end" }`](#persistence-type-sha256-b0127044ab31a702bddfd785d345f5abd7a70876746e895ce443afa3e60ddf2d) |
 | `event:compaction/prune` | event | `7f7fd5a6b0064f597534b29ff62ef26e786dffccf5e14f654a7d4fcea2c35f04` | [`{ type: "compaction/prune" }`](#persistence-type-sha256-7f7fd5a6b0064f597534b29ff62ef26e786dffccf5e14f654a7d4fcea2c35f04) |
 | `event:compaction/start` | event | `db874d463b0fdec77e9da1c4568f37cb70bd6596781eb93800db44fb8a116965` | [`{ type: "compaction/start" }`](#persistence-type-sha256-db874d463b0fdec77e9da1c4568f37cb70bd6596781eb93800db44fb8a116965) |
@@ -370,6 +371,23 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 ### `compaction/*`
 
+<a id="compactiondecision--log-only"></a>
+
+#### `compaction/decision` — log-only
+
+```ts persistence-catalog
+/** Log-only observations from an automatic compaction check at one proposed agent step. */
+'compaction/decision': {
+  turn: number
+  step: number
+  trigger: 'pressure' | 'model-switch' | 'context-overflow'
+  reason: string
+  facts: Record<string, string | number | boolean>
+}
+```
+
+来源：[`packages/compaction/compaction/src/types.ts:20`](../packages/compaction/compaction/src/types.ts)
+
 <a id="compactionend--log-only"></a>
 
 #### `compaction/end` — log-only
@@ -382,7 +400,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'compaction/end': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null; error?: string }
 ```
 
-来源：[`packages/compaction/compaction/src/types.ts:72`](../packages/compaction/compaction/src/types.ts)
+来源：[`packages/compaction/compaction/src/types.ts:80`](../packages/compaction/compaction/src/types.ts)
 
 <a id="compactionprune--log-only"></a>
 
@@ -408,7 +426,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 }
 ```
 
-来源：[`packages/compaction/compaction/src/types.ts:82`](../packages/compaction/compaction/src/types.ts)
+来源：[`packages/compaction/compaction/src/types.ts:90`](../packages/compaction/compaction/src/types.ts)
 
 <a id="compactionstart--log-only"></a>
 
@@ -423,7 +441,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'compaction/start': { compactionId: CompactionId; sourceCommandId?: CommandId; turn: number | null }
 ```
 
-来源：[`packages/compaction/compaction/src/types.ts:24`](../packages/compaction/compaction/src/types.ts)
+来源：[`packages/compaction/compaction/src/types.ts:32`](../packages/compaction/compaction/src/types.ts)
 
 <a id="compactionsummary--log-only"></a>
 
@@ -477,7 +495,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 类型：[ContentBlock](subsystems/core.zh.md) · [TokenUsage](subsystems/llm-streaming.zh.md)
 
-来源：[`packages/compaction/compaction/src/types.ts:34`](../packages/compaction/compaction/src/types.ts)
+来源：[`packages/compaction/compaction/src/types.ts:42`](../packages/compaction/compaction/src/types.ts)
 
 ### `deliverables/*`
 
@@ -1656,6 +1674,14 @@ SHA-256: `6b23ed9ce1b397e602788dbe033693bf97642a69e23fcab1cc45bf6f13b6d619`
 
 `"compact-checkpoint"`
 
+<a id="persistence-type-sha256-1c9a5d31b45a3ca0f7d7431244e672a93eb62bc083667eed274723efd0b17cdb"></a>
+
+### `"compaction/decision"`
+
+SHA-256: `1c9a5d31b45a3ca0f7d7431244e672a93eb62bc083667eed274723efd0b17cdb`
+
+`"compaction/decision"`
+
 <a id="persistence-type-sha256-1986c2664009c99155e44795676c887fa67f7c55cd2d5e6b648ff763e0ab033a"></a>
 
 ### `"compaction/end"`
@@ -1703,6 +1729,14 @@ SHA-256: `d9196086e41e4dd5c2ce87f5c25529c8112a1731d258cf0728747d41a9ee3241`
 SHA-256: `1ebc6f9ff3aa9e3a38f8695f49bacdab1f8b7a3832741853ca46f40af56ccd01`
 
 `"completed"`
+
+<a id="persistence-type-sha256-c8de639257c4cb0d4f3267c5f9a464c1f1d628a1fb9386935052114df9ef76dc"></a>
+
+### `"context-overflow"`
+
+SHA-256: `c8de639257c4cb0d4f3267c5f9a464c1f1d628a1fb9386935052114df9ef76dc`
+
+`"context-overflow"`
 
 <a id="persistence-type-sha256-e5d3828df1ec3e2a66879de0659e0f4866d9cfffc00825ee731a66f8a0c03d98"></a>
 
@@ -2166,6 +2200,14 @@ SHA-256: `9ac52f0f84fec2eb9f71c2937e497d759db5ca0da4836d93a679d113684141f2`
 
 `"model-selection"`
 
+<a id="persistence-type-sha256-72c8a74a0d673cdfb57dd9b988772032e52edc2480f7b5f773a314e98b095e8d"></a>
+
+### `"model-switch"`
+
+SHA-256: `72c8a74a0d673cdfb57dd9b988772032e52edc2480f7b5f773a314e98b095e8d`
+
+`"model-switch"`
+
 <a id="persistence-type-sha256-1d5f04a03ea75fc8eeece544129eba0f49f0c82046e9c404461920390135c7b2"></a>
 
 ### `"model/selection"`
@@ -2309,6 +2351,14 @@ SHA-256: `f634871d1e18b1eb199497ac8ab72d3964f48d03fbf611dc7521a1970cf429d9`
 SHA-256: `df5d9709b7db2a72510dc52052a23f0c38f39730af1504bab8bccabc14fae528`
 
 `"positive"`
+
+<a id="persistence-type-sha256-b4318fc49640abe29d1ea345a525d6f46ec3fb7abffc078b429a43f661957cd7"></a>
+
+### `"pressure"`
+
+SHA-256: `b4318fc49640abe29d1ea345a525d6f46ec3fb7abffc078b429a43f661957cd7`
+
+`"pressure"`
 
 <a id="persistence-type-sha256-6cf082d0fb6034dea61636787ff0ddf43b6e59aad71e644435a479bc9b83ad65"></a>
 
@@ -5806,6 +5856,18 @@ SHA-256: `5776e5553ff2dfe3f5bc202dbb1e7c9f93e35a531aebb7764c23b2b6153b2ccc`
 - [`{ ignorable?, seq, surfaceOp, time, … }`](#persistence-type-sha256-7af85bf70d4eafce63e739adae38ea85501e68df3a0e22f97f3a0be90fd9e4cb)
 - [`{ ignorable?, seq, time, type }`](#persistence-type-sha256-e3e77b26f0148755a505f5b8ea843a3be117827d4703bb5754d9dc8ddbef521f)
 
+<a id="persistence-type-sha256-903ea9eee4a533a8e67d2e365d2b58e0215a1452e85d2e6a581f3efb813cffad"></a>
+
+### `union (3 variants)`
+
+SHA-256: `903ea9eee4a533a8e67d2e365d2b58e0215a1452e85d2e6a581f3efb813cffad`
+
+以下类型之一：
+
+- `"context-overflow"`
+- `"model-switch"`
+- `"pressure"`
+
 <a id="persistence-type-sha256-904bf499d98be4a3a5f836fcac533b6c4899569b018071e6604e1d32657d00fd"></a>
 
 ### `union (3 variants)`
@@ -5829,6 +5891,18 @@ SHA-256: `c2f49004d9ae38a964e80850c87bc6849d6a872091a1d43e99eedf00c641e2a3`
 - `"completed"`
 - `"failed"`
 - `"killed"`
+
+<a id="persistence-type-sha256-cba971821b47a89e86724ad0fa1cd12ea6f4b632e953fbeaedcb0a8dbe1e7b24"></a>
+
+### `union (3 variants)`
+
+SHA-256: `cba971821b47a89e86724ad0fa1cd12ea6f4b632e953fbeaedcb0a8dbe1e7b24`
+
+以下类型之一：
+
+- `boolean`
+- `number`
+- `string`
 
 <a id="persistence-type-sha256-fd0d91a1f9dd2efb8959bdf5e07f8f0a98b1cdfa38ce8d4732ebde0b44c3abd4"></a>
 
@@ -6178,7 +6252,7 @@ SHA-256: `5b6fb1f226ff56402db08a6aae82af76100b14056271875f69ec526a1ae05d51`
 
 SHA-256: `ca59530d1a4f3e191b4032bc4a20eded0d827db8b5a7efb27b3af9e9b456c6f2`
 
-来源：[`packages/compaction/compaction/src/types.ts:72`](../packages/compaction/compaction/src/types.ts)
+来源：[`packages/compaction/compaction/src/types.ts:80`](../packages/compaction/compaction/src/types.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
@@ -6234,7 +6308,7 @@ SHA-256: `576a2de8355eb09850963ff5953420b172e274d9283666eb7d889097db120796`
 
 SHA-256: `3e4e7683b0192c9f0e6a75c59076108f017892cdb302a98032c2632fd79c356f`
 
-来源：[`packages/compaction/compaction/src/types.ts:24`](../packages/compaction/compaction/src/types.ts)
+来源：[`packages/compaction/compaction/src/types.ts:32`](../packages/compaction/compaction/src/types.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
@@ -6383,7 +6457,7 @@ SHA-256: `c2a13242efc3bea4b36a843ddf1524ff4d33c765a71b582fa1fdbfa4fa148434`
 
 SHA-256: `9e41386b3a0c9572b0d63078492ebb3997da7d3a830d44e0259418bd02f4bcb2`
 
-来源：[`packages/compaction/compaction/src/types.ts:38`](../packages/compaction/compaction/src/types.ts) · [`packages/compaction/compaction/src/types.ts:84`](../packages/compaction/compaction/src/types.ts)
+来源：[`packages/compaction/compaction/src/types.ts:46`](../packages/compaction/compaction/src/types.ts) · [`packages/compaction/compaction/src/types.ts:92`](../packages/compaction/compaction/src/types.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
@@ -6431,6 +6505,22 @@ SHA-256: `5302e763151277614b97e77f00e3b326694c6c1247b916a20503c344dc970777`
 | `message` | 必需 | [`ToolResultMessage`](#persistence-type-sha256-4b259f7f8f0a44ad5e90b70a73553ced1df27012d126921d397ff403b6c86731) |
 | `meta` | 可选 | [`JsonValue`](#persistence-type-sha256-c592ce75aab73fcab19c1d7845684c72cf402b78d2e1f2833a58ecf9f3598ed6) |
 | `step` | 必需 | `number` |
+| `turn` | 必需 | `number` |
+
+<a id="persistence-type-sha256-d47a8b1e6f6fd91cfd258e3788c6807d7697181f2080acc1b384a01a30dd84b1"></a>
+
+### `{ facts, reason, step, trigger, … }`
+
+SHA-256: `d47a8b1e6f6fd91cfd258e3788c6807d7697181f2080acc1b384a01a30dd84b1`
+
+来源：[`packages/compaction/compaction/src/types.ts:20`](../packages/compaction/compaction/src/types.ts)
+
+| 属性 | 存在性 | 类型 |
+|---|---|---|
+| `facts` | 必需 | [`{}`](#persistence-type-sha256-ea0f5902eac5bcc08632e0f44cb6cebe311ec7fccf77fd7247ef102b60e776f8) |
+| `reason` | 必需 | `string` |
+| `step` | 必需 | `number` |
+| `trigger` | 必需 | [`union (3 variants)`](#persistence-type-sha256-903ea9eee4a533a8e67d2e365d2b58e0215a1452e85d2e6a581f3efb813cffad) |
 | `turn` | 必需 | `number` |
 
 <a id="persistence-type-sha256-8e31bb958e9b015e6f8407eaade32217068159e816f3cc99c3ad76eb889732e0"></a>
@@ -8165,7 +8255,7 @@ SHA-256: `8bb8c3751a6ce64b61aba1ec7ae798c00a5803c4d868a0430873216c6569ed52`
 
 SHA-256: `5dd766ccd1702a1142ad8b4bd44f2242f8e8a6752669ad3de0a5d224329b1438`
 
-来源：[`packages/compaction/compaction/src/types.ts:82`](../packages/compaction/compaction/src/types.ts)
+来源：[`packages/compaction/compaction/src/types.ts:90`](../packages/compaction/compaction/src/types.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
@@ -8436,6 +8526,22 @@ SHA-256: `37184378c6439257d105c4e2022d80fc9c3a3f7c7f6ac661b00bc9f18d871006`
 | `seq` | 必需 | `number` |
 | `time` | 必需 | `number` |
 | `type` | 必需 | `"command/run"` |
+
+<a id="persistence-type-sha256-facaf01a3d28917542a2ef7169da6bfb472467a983b0711c20b20ede5e61f4fa"></a>
+
+<a id="persistence-type-eventcompactiondecision"></a>
+
+### `{ type: "compaction/decision" }`
+
+SHA-256: `facaf01a3d28917542a2ef7169da6bfb472467a983b0711c20b20ede5e61f4fa`
+
+| 属性 | 存在性 | 类型 |
+|---|---|---|
+| `data` | 必需 | [`{ facts, reason, step, trigger, … }`](#persistence-type-sha256-d47a8b1e6f6fd91cfd258e3788c6807d7697181f2080acc1b384a01a30dd84b1) |
+| `ignorable` | 可选 | `true` |
+| `seq` | 必需 | `number` |
+| `time` | 必需 | `number` |
+| `type` | 必需 | `"compaction/decision"` |
 
 <a id="persistence-type-sha256-b0127044ab31a702bddfd785d345f5abd7a70876746e895ce443afa3e60ddf2d"></a>
 
@@ -9493,3 +9599,13 @@ SHA-256: `529e0ccd0e34079ab4ff21ed87f810cee0388246263bf22e8aba5986b56fae05`
 | 属性 | 存在性 | 类型 |
 |---|---|---|
 | [`string`] | 索引签名 | [`JsonValue`](#persistence-type-sha256-c592ce75aab73fcab19c1d7845684c72cf402b78d2e1f2833a58ecf9f3598ed6) |
+
+<a id="persistence-type-sha256-ea0f5902eac5bcc08632e0f44cb6cebe311ec7fccf77fd7247ef102b60e776f8"></a>
+
+### `{}`
+
+SHA-256: `ea0f5902eac5bcc08632e0f44cb6cebe311ec7fccf77fd7247ef102b60e776f8`
+
+| 属性 | 存在性 | 类型 |
+|---|---|---|
+| [`string`] | 索引签名 | [`union (3 variants)`](#persistence-type-sha256-cba971821b47a89e86724ad0fa1cd12ea6f4b632e953fbeaedcb0a8dbe1e7b24) |

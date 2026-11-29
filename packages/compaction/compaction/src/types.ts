@@ -16,6 +16,14 @@ export type { CompactionId }
 
 declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
+    /** Log-only observations from an automatic compaction check at one proposed agent step. */
+    'compaction/decision': {
+      turn: number
+      step: number
+      trigger: 'pressure' | 'model-switch' | 'context-overflow'
+      reason: string
+      facts: Record<string, string | number | boolean>
+    }
     /**
      * Marks the start of a compaction — log-only, holds the lock until
      * `compaction/end`. A numbered owner is strictly enclosed by that open turn;

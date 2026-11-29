@@ -21,6 +21,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../compaction/compaction"
+    },
+    {
       "path": "../../core/tools"
     },
     {

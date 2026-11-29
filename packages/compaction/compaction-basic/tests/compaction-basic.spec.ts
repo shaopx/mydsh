@@ -1951,7 +1951,7 @@ describe('model-switch pressure', () => {
     await expect(switching).rejects.toThrow('summary credentials expired')
     expect(session.requestHeader()).toEqual(previous)
     expect(session.surface.nodes).toEqual(nodes)
-    expect(session.snapshotEvents().at(-1)).toMatchObject({
+    expect(session.snapshotEvents().findLast(event => event.type === 'compaction/end')).toMatchObject({
       type: 'compaction/end', data: { error: 'summary credentials expired' },
     })
   })
@@ -2159,7 +2159,8 @@ describe('automatic listener and loader composition', () => {
       expect.stringContaining(`reserves ${maxTokens} completion tokens`),
     ])
     expect(warnings[0]).toContain('configure the adapter model\'s contextWindow above the effective request maxTokens')
-    expect(session.snapshotEvents()).toEqual(before)
+    expect(session.snapshotEvents().filter(event => event.type !== 'compaction/decision')).toEqual(before)
+    expect(session.snapshotEvents().filter(event => event.type === 'compaction/decision')).toHaveLength(2)
     expect(compact.calls).toHaveLength(0)
   })
 

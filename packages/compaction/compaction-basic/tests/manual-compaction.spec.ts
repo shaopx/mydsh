@@ -365,7 +365,7 @@ describe('compactNow through the real loop', () => {
     expect(agent.session.snapshotEvents().filter(event => event.type === 'user/message'
       && event.data.source.kind === 'listener')).toHaveLength(0)
     const types = compactEvents(agent.session).map(event => event.type)
-    expect(types).toEqual(['compaction/start', 'compaction/summary', 'compaction/end'])
+    expect(types).toEqual(['compaction/decision', 'compaction/start', 'compaction/summary', 'compaction/end'])
   })
 
   it('reports busy without summarizing when a prompt already owns the next turn', async () => {
@@ -395,8 +395,8 @@ describe('compactNow through the real loop', () => {
     expect((await rejection(compact.compactNow(agent, SIGNAL))).code).toBe('summary')
     expect(agent.session.surface.nodes).toEqual(before)
     const markers = compactEvents(agent.session)
-    expect(markers.map(event => event.type)).toEqual(['compaction/start', 'compaction/end'])
-    expect(markers[1]?.type === 'compaction/end' && markers[1].data.error)
+    expect(markers.map(event => event.type)).toEqual(['compaction/decision', 'compaction/start', 'compaction/end'])
+    expect(markers[2]?.type === 'compaction/end' && markers[2].data.error)
       .toContain('summarizer unavailable')
 
     agent.followup(createUserMessage({

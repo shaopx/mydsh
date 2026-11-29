@@ -12,6 +12,7 @@
 
 import { deriveEventMessage, foldRequestHeader, foldSurface } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-compaction/types'
 
 type MessageProjections = Parameters<typeof foldSurface>[1]
 type RequestHeader = ReturnType<typeof foldRequestHeader>
@@ -305,7 +306,10 @@ export function buildRequestDiagnostics(input: RequestDiagnosticsInput): Record<
   const recordedFailures = readRecordedFailures(failureEvents)
   const recordedHttpStatus = recordedFailures.find(failure => failure.httpStatus !== NOT_RECORDED)?.httpStatus
 
+  const compactionChecks = allEvents.filter(event => event.type === 'compaction/decision'
+    && stepStart.type === 'step/start' && event.data.turn === stepStart.data.turn && event.data.step === stepStart.data.step)
   return {
+    automaticCompaction: compactionChecks.length ? compactionChecks.map(event => event.data) : NOT_RECORDED,
     capture: {
       level: 'session-log reconstruction (durable events)',
       wireRequest: NOT_CAPTURED,
