@@ -2054,6 +2054,13 @@ describe('automatic listener and loader composition', () => {
     await preStep(ctx, agent(small, MODEL))
     expect(small.snapshotEvents().some(event => event.type === 'compaction/start')).toBe(false)
     expect(compact.calls).toHaveLength(1)
+    expect(small.snapshotEvents().at(-1)).toMatchObject({
+      type: 'compaction/decision', ignorable: true,
+      data: { turn: 1, step: 1, trigger: 'pressure', reason: 'below-threshold',
+        facts: { thresholdRatio: 0.5, estimatedTokens: expect.any(Number) } },
+    })
+    expect(pressured.snapshotEvents().filter(event => event.type === 'compaction/decision')
+      .map(event => event.data.reason)).toEqual(expect.arrayContaining(['threshold-reached', 'summary-requested', 'summary-completed']))
   })
 
   it('skips pre-step pressure when the step signal is already aborted', async () => {

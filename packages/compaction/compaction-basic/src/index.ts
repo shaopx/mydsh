@@ -276,6 +276,7 @@ export class BasicCompactionEngine extends CompactionEngine {
             `context-overflow compaction failed after durable surface progress: ${message}; `
             + 'retrying from the replacement surface',
           )
+          report('retry', { retries: retries + 1, limit: policy.maxOverflowRetries })
           this.overflowRetries.set(agent, retries + 1)
           return { kind: 'retry' }
         }
@@ -289,7 +290,11 @@ export class BasicCompactionEngine extends CompactionEngine {
       }
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while compaction is awaited.
       if (signal.aborted
-        || agent.session.surface.replaceGeneration <= generation) return next()
+        || agent.session.surface.replaceGeneration <= generation) {
+        report('no-retry', { detail: signal.aborted ? 'cancelled' : 'surface-unchanged' })
+        return next()
+      }
+      report('retry', { retries: retries + 1, limit: policy.maxOverflowRetries })
       if (result !== null) logResult(result, 'context overflow recovery')
       this.overflowRetries.set(agent, retries + 1)
       return { kind: 'retry' }

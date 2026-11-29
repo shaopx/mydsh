@@ -274,3 +274,5 @@ This Dev Note is working context for maintainers and is explicitly non-authorita
 - **Overflow recovery beyond canonical errors, undecided** — recovery triggers on `CONTEXT_WINDOW_EXCEEDED` only; other provider-side context failures are not classified.
 
 </details>
+
+Automatic checks append ignorable `compaction/decision` events keyed by turn and proposed step. Pressure records include the estimate, baseline, configured window, output reservation, headroom and effective threshold. Overflow records distinguish retry limits, summary attempts and recovery outcomes.
