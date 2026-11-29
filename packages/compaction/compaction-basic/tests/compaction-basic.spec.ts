@@ -448,10 +448,21 @@ describe('compact configuration and defaults', () => {
     })
   })
 
-  it.each([500, 501])('rejects headroom %i that exhausts the remaining capacity', (headroomTokens) => {
+  it.each([500, 501])('drops headroom %i that exhausts the remaining capacity', (headroomTokens) => {
     const policy = resolveTargetPolicy(resolveConfig({ headroomTokens }), { provider: MODEL, model: MODEL })
-    expect(() => resolveCompactSpec(policy, 1_000, 500))
-      .toThrow(/headroom tokens.*leaving no pressure budget/)
+    expect(resolveCompactSpec(policy, 1_000, 500)).toMatchObject({
+      thresholdTokens: 500,
+      retainTokens: 80,
+    })
+  })
+
+  it('drops the default 64K headroom on a 22K window instead of disabling compaction', () => {
+    const policy = resolveTargetPolicy(resolveConfig({}), { provider: 'myllm', model: 'small' })
+    expect(resolveCompactSpec(policy, 22_000, 8_192)).toMatchObject({
+      contextWindow: 22_000,
+      thresholdTokens: 13_808,
+      retainTokens: 2_209,
+    })
   })
 
   it('rejects ratio retention that reaches the headroom-limited threshold', () => {
@@ -1829,7 +1840,7 @@ describe('model-switch pressure', () => {
     expect(ctx.tokenMeter.measure(session).totalTokens).toBeLessThan(300)
   })
 
-  it.each([false, true])('requires a valid small-window policy even for short history (override: %s)', async (override) => {
+  it.each([false, true])('accepts a short history when 64K headroom does not fit the 64K window (override: %s)', async (override) => {
     const { ctx, adapter } = harness({
       headroomTokens: 65_536, maxTokens: 65_536,
       modelPolicies: override ? [{ provider: '64k', model: '64k', headroomTokens: 4_096, maxTokens: 4_096 }] : [],
@@ -1838,9 +1849,7 @@ describe('model-switch pressure', () => {
     const session = conversation(1, 'short')
     const previous = session.requestHeader()
     const selected = { provider: '64k', model: '64k', maxTokens: 4_096 }
-    const switching = request(ctx, session, selected)
-    if (override) await expect(switching).resolves.toEqual(selected)
-    else await expect(switching).rejects.toMatchObject({ code: 'MODEL_SWITCH_COMPACTION_FAILED' })
+    await expect(request(ctx, session, selected)).resolves.toEqual(selected)
     expect(session.requestHeader()).toEqual(previous)
     expect(adapter.lastOptions).toBeUndefined()
   })
