@@ -6,6 +6,7 @@ export const NS = 'trajectory'
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'compaction.heading': '自动压缩判定',
+  'compaction.budget': '窗口 {contextWindow} · 输出 {reservedOutput} · 余量 {headroom} → {effectiveHeadroom} · 阈值 {thresholdTokens} tok',
   'compaction.unrecorded': '本步骤没有判定记录',
   'compaction.below-threshold': '跳过：估算 {estimatedTokens} tok，低于阈值 {thresholdTokens} tok',
   'compaction.threshold-reached': '达到阈值：估算 {estimatedTokens} tok ≥ {thresholdTokens} tok',
@@ -252,6 +253,7 @@ export type TrajectoryTranslate =
 /** English dictionary, checked complete against the Chinese source of truth. */
 export const en: Record<TrajectoryKey, string> = {
   'compaction.heading': 'Automatic compaction',
+  'compaction.budget': 'Window {contextWindow} · output {reservedOutput} · headroom {headroom} → {effectiveHeadroom} · threshold {thresholdTokens} tok',
   'compaction.unrecorded': 'No decision recorded for this step',
   'compaction.below-threshold': 'Skipped: estimated {estimatedTokens} tok below threshold {thresholdTokens} tok',
   'compaction.threshold-reached': 'Threshold reached: {estimatedTokens} tok ≥ {thresholdTokens} tok',
@@ -484,6 +486,7 @@ export const en: Record<TrajectoryKey, string> = {
 /** Japanese copy, checked against the English keys. */
 export const ja = {
   'compaction.heading': 'Automatic compaction',
+  'compaction.budget': 'Window {contextWindow} · output {reservedOutput} · headroom {headroom} → {effectiveHeadroom} · threshold {thresholdTokens} tok',
   'compaction.unrecorded': 'No decision recorded for this step',
   'compaction.below-threshold': 'Skipped: estimated {estimatedTokens} tok below threshold {thresholdTokens} tok',
   'compaction.threshold-reached': 'Threshold reached: {estimatedTokens} tok ≥ {thresholdTokens} tok',
@@ -716,6 +719,7 @@ export const ja = {
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
   'compaction.heading': 'Automatic compaction',
+  'compaction.budget': 'Window {contextWindow} · output {reservedOutput} · headroom {headroom} → {effectiveHeadroom} · threshold {thresholdTokens} tok',
   'compaction.unrecorded': 'No decision recorded for this step',
   'compaction.below-threshold': 'Skipped: estimated {estimatedTokens} tok below threshold {thresholdTokens} tok',
   'compaction.threshold-reached': 'Threshold reached: {estimatedTokens} tok ≥ {thresholdTokens} tok',
@@ -948,6 +952,7 @@ export const es = {
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'compaction.heading': 'Automatic compaction',
+  'compaction.budget': 'Window {contextWindow} · output {reservedOutput} · headroom {headroom} → {effectiveHeadroom} · threshold {thresholdTokens} tok',
   'compaction.unrecorded': 'No decision recorded for this step',
   'compaction.below-threshold': 'Skipped: estimated {estimatedTokens} tok below threshold {thresholdTokens} tok',
   'compaction.threshold-reached': 'Threshold reached: {estimatedTokens} tok ≥ {thresholdTokens} tok',
@@ -1180,6 +1185,7 @@ export const fr = {
 /** German dictionary, checked against the English keys. */
 export const de = {
   'compaction.heading': 'Automatic compaction',
+  'compaction.budget': 'Window {contextWindow} · output {reservedOutput} · headroom {headroom} → {effectiveHeadroom} · threshold {thresholdTokens} tok',
   'compaction.unrecorded': 'No decision recorded for this step',
   'compaction.below-threshold': 'Skipped: estimated {estimatedTokens} tok below threshold {thresholdTokens} tok',
   'compaction.threshold-reached': 'Threshold reached: {estimatedTokens} tok ≥ {thresholdTokens} tok',
@@ -1412,6 +1418,7 @@ export const de = {
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'compaction.heading': 'Automatic compaction',
+  'compaction.budget': 'Window {contextWindow} · output {reservedOutput} · headroom {headroom} → {effectiveHeadroom} · threshold {thresholdTokens} tok',
   'compaction.unrecorded': 'No decision recorded for this step',
   'compaction.below-threshold': 'Skipped: estimated {estimatedTokens} tok below threshold {thresholdTokens} tok',
   'compaction.threshold-reached': 'Threshold reached: {estimatedTokens} tok ≥ {thresholdTokens} tok',
@@ -1644,6 +1651,7 @@ export const ru = {
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
   'compaction.heading': 'Automatic compaction',
+  'compaction.budget': 'Window {contextWindow} · output {reservedOutput} · headroom {headroom} → {effectiveHeadroom} · threshold {thresholdTokens} tok',
   'compaction.unrecorded': 'No decision recorded for this step',
   'compaction.below-threshold': 'Skipped: estimated {estimatedTokens} tok below threshold {thresholdTokens} tok',
   'compaction.threshold-reached': 'Threshold reached: {estimatedTokens} tok ≥ {thresholdTokens} tok',

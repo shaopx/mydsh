@@ -398,6 +398,8 @@ export class BasicCompactionEngine extends CompactionEngine {
     const facts = {
       provider: target.provider, model: target.model, contextWindow: spec.contextWindow,
       reservedOutput: reservedCompletionTokens(header, info.defaultMaxTokens), headroom: policy.headroomTokens,
+      effectiveHeadroom: spec.effectiveHeadroomTokens, headroomIsDefault: policy.headroomIsDefault,
+      configuredSummaryMaxTokens: spec.maxTokens,
       thresholdRatio: policy.thresholdRatio, thresholdTokens: spec.thresholdTokens, retainTokens: spec.retainTokens,
       estimatedTokens: measurement.totalTokens, baselineKind: measurement.baseline.kind,
       baselineTokens: measurement.baseline.tokens, surfaceDeltaTokens: measurement.surfaceDeltaTokens,

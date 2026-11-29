@@ -61,7 +61,7 @@ You can verify success by watching the conversation continue past the point wher
 
 ### Tuning when condensation starts
 
-All settings are optional. With context window `W`, effective request output cap `O`, and headroom `B`, the default trigger is `floor(min(W × 0.8, W − O − B))`, where `B = 65,536` tokens. Retention keeps the newest 16% of `W − O` verbatim. The table below lists every setting; the generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-compaction-basic) also includes their types.
+All settings are optional. With context window `W`, effective request output cap `O`, and headroom `B`, the default trigger is `floor(min(W × 0.8, W − O − B))`, where `B = 65,536` tokens. Retention keeps the newest 16% of `W − O` verbatim. Summary generation additionally caps output at the summary model default and `floor(W × (1 − thresholdRatio))` when its window is known. The table below lists every setting; the generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-compaction-basic) also includes their types.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -77,7 +77,7 @@ All settings are optional. With context window `W`, effective request output cap
 | `modelPolicies` | `[]` | Exact `{ provider, model, ...partialPolicy }` overrides for individual model routes. |
 | `auto` | `true` | Enable automatic condensation and overflow recovery; set `false` for manual-only operation. |
 
-Misconfiguration fails fast: unknown settings, duplicate per-model overrides, invalid token counts, both retention forms together, or a retention ratio at least as large as the threshold ratio reject the plugin at load. When the model is first used, the output reservation must leave a positive message budget and the resolved retained budget must be below the trigger. A headroom at least as large as that message budget is dropped for that model, so the output reservation alone limits pressure. Zero headroom requires an explicit positive `maxTokens`, globally or in that model policy. Lower `thresholdRatio` to compact earlier.
+Misconfiguration fails fast: unknown settings, duplicate per-model overrides, invalid token counts, both retention forms together, or a retention ratio at least as large as the threshold ratio reject the plugin at load. When the model is first used, the output reservation must leave a positive message budget and the resolved retained budget must be below the trigger. An explicit headroom at least as large as that message budget is rejected. The effective default headroom is capped at `floor((W − O) × (1 − thresholdRatio))`. Zero headroom requires an explicit positive `maxTokens`, globally or in that model policy. Lower `thresholdRatio` to compact earlier.
 
 ### What happens when condensation runs
 
@@ -87,7 +87,7 @@ The oldest balanced span is replaced by one summary message and the recent tail 
 
 Before a changed provider/model request is committed, automatic compaction measures the existing history against the destination model's capacity, output reservation, and pressure policy. Once the session holds an assistant message, every summary, including `/compact` and overflow recovery, goes to the model that produced the latest one and uses that model's summary settings; before the first assistant message the summary uses the latest request header and then the `AgentOptions` pair; a newly selected model is not used until it has answered, and an explicitly configured summary target still takes precedence. When the estimate admits a destination that then rejects its first request as too long, overflow recovery therefore summarizes on the model that last answered and retries the destination request. The destination request proceeds only after history falls below its threshold. Failure reports `MODEL_SWITCH_COMPACTION_FAILED` and leaves the previous request header intact; select a larger model or retry after correcting the reported cause. Completed pruning or condensation remains in the session even when a later attempt fails. The check runs when the next request is prepared, and `auto: false` disables it.
 
-The destination must have a registered adapter, declared context capacity, and a positive message budget even for short history. A default 65,536-token headroom that does not fit the window is dropped for that route. See the [upgrade guide](../../../docs/upgrade-guide/v0.2.1-alpha.4/model-switch-compaction/guide.md) for migration.
+The destination must have a registered adapter, declared context capacity, and a positive message budget even for short history. A default 65,536-token headroom that does not fit the window is scaled for that route. See the [upgrade guide](../../../docs/upgrade-guide/v0.2.1-alpha.4/model-switch-compaction/guide.md) for migration.
 
 ### On-demand condensation with /compact
 
@@ -122,7 +122,7 @@ The `agent/request` listener waits for routing listeners to select the destinati
 
 With `auto: true`, a serial `agent/pre-step` listener checks pressure before request derivation: it prices the latest durable routed request envelope through `ctx.tokenMeter`, and when pressure crosses the routed model's threshold it prunes, then summarizes the oldest balanced span while keeping a priced recent tail. Every selected range starts at the first surface node that is not a `system/message`, so a system prompt at surface node 0 is never shadowed; a later `system/message` appended by an in-history prompt update is ordinary history that the range may shadow, and the agent loop's projection then replaces node 0 with the current prompt when their text differs ([decision rule](../../core/agent-loop/README.md#understand-the-implementation)). The `agent/request-error` listener reacts to a provider-confirmed `CONTEXT_WINDOW_EXCEEDED`: it bypasses the normal threshold and retention policy, attempts one maximal balanced head reduction, and authorizes a retry only after the surface replacement generation advances. Cancellation stays authoritative throughout.
 
-Pressure policy resolves capacity from the adapter that owns the durable route. Missing capacity, an output reservation that leaves no message budget, or a retained budget at least as large as the threshold makes the manual pressure path throw a target-specific configuration error. A headroom that leaves no pressure budget is dropped instead. The `agent/pre-step` listener warns once for that exact target and continues the turn; provider-confirmed overflow recovery remains available. Model-switch checks instead reject the request with `MODEL_SWITCH_COMPACTION_FAILED`, including when capacity or adapter lookup fails.
+Pressure policy resolves capacity from the adapter that owns the durable route. Missing capacity, an output reservation that leaves no message budget, or a retained budget at least as large as the threshold makes the manual pressure path throw a target-specific configuration error. An oversized explicit headroom is rejected; an oversized default is scaled. The `agent/pre-step` listener warns once for that exact target and continues the turn; provider-confirmed overflow recovery remains available. Model-switch checks instead reject the request with `MODEL_SWITCH_COMPACTION_FAILED`, including when capacity or adapter lookup fails.
 
 ### Summarization mechanics
 
@@ -275,4 +275,4 @@ This Dev Note is working context for maintainers and is explicitly non-authorita
 
 </details>
 
-Automatic checks append ignorable `compaction/decision` events keyed by turn and proposed step. Pressure records include the estimate, baseline, configured window, output reservation, headroom and effective threshold. Overflow records distinguish retry limits, summary attempts and recovery outcomes.
+Automatic checks append ignorable `compaction/decision` events keyed by turn and proposed step. Pressure records include the estimate, baseline, configured window, output reservation, configured and effective headroom, summary cap and effective threshold. Overflow records distinguish retry limits, summary attempts and recovery outcomes.

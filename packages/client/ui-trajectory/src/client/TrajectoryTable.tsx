@@ -2278,9 +2278,11 @@ export function TrajectoryTable({
     const checks = input?.diagnostics?.automaticCompaction
     if (checks === undefined) return undefined
     if (!Array.isArray(checks)) return [t('compaction.unrecorded')]
-    return checks.map((check) => {
+    return checks.flatMap((check) => {
       const key = `compaction.${check.reason}`
-      return Object.hasOwn(en, key) ? t(key as TrajectoryKey, check.facts) : String(check.reason)
+      const message = Object.hasOwn(en, key) ? t(key as TrajectoryKey, check.facts) : String(check.reason)
+      if (typeof check.facts?.effectiveHeadroom !== 'number') return [message]
+      return [message, t('compaction.budget', check.facts)]
     })
   }, [activeTab, selectedRequestInfo, resultValue, t])
   const selectedProgram = selected === undefined ? undefined : codeProgram(selected.cell)

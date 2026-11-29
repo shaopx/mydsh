@@ -13,6 +13,7 @@ import type {
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
 interface SummaryConfig {
+  readonly thresholdRatio: number
   readonly summarizationProvider: string
   readonly summarizationModel: string
   readonly maxTokens: number
@@ -139,6 +140,16 @@ export async function summarizeWithLlm(
     )
   }
 
+  const modelInfo = await ctx.llm.resolveModelInfo(target.provider, target.model, signal)
+  const contextWindow = modelInfo.context?.contextWindow
+  const maxTokens = contextWindow === undefined
+    ? config.maxTokens
+    : Math.min(
+      config.maxTokens,
+      modelInfo.defaultMaxTokens ?? config.maxTokens,
+      Math.max(1, Math.floor(contextWindow * (1 - config.thresholdRatio))),
+    )
+
   const assembler = new BlockAssembler()
   const messages: RequestMessage[] = [
     ...input.messages,
@@ -153,7 +164,7 @@ export async function summarizeWithLlm(
     messages,
     toolHistory: agent.session.toolHistory(),
     ...input.tools === undefined ? {} : { tools: [...input.tools] },
-    maxTokens: config.maxTokens,
+    maxTokens,
     sessionId: agent.session.id,
     purpose: 'compaction',
     ...signal === undefined ? {} : { signal },
@@ -173,7 +184,7 @@ export async function summarizeWithLlm(
     llmStreamCall: true,
     provider: options.provider,
     model: options.model,
-    maxTokens: config.maxTokens,
+    maxTokens,
     ...(assembler.usage === undefined ? {} : { usage: assembler.usage }),
   }
 }

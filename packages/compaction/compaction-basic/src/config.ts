@@ -98,6 +98,7 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   return deepFreeze({
     thresholdRatio,
     headroomTokens,
+    headroomIsDefault: config.headroomTokens === undefined,
     ...retention,
     summarizationProvider: config.summarizationProvider ?? '',
     summarizationModel: config.summarizationModel ?? '',
@@ -129,6 +130,7 @@ export function resolveTargetPolicy(
     target: { provider: target.provider, model: target.model },
     thresholdRatio: override?.thresholdRatio ?? config.thresholdRatio,
     headroomTokens: override?.headroomTokens ?? config.headroomTokens,
+    headroomIsDefault: override?.headroomTokens === undefined && config.headroomIsDefault,
     ...resolveRetention(override ?? {}, inheritedRetention),
     summarizationProvider: override?.summarizationProvider ?? config.summarizationProvider,
     summarizationModel: override?.summarizationModel ?? config.summarizationModel,
@@ -142,8 +144,8 @@ export function resolveTargetPolicy(
  * Scale one routed policy into concrete token budgets for its model capacity.
  *
  * Pressure is capped by both the window fraction and the capacity remaining
- * after the routed output reservation plus compaction headroom. A headroom at
- * least as large as that remaining capacity is dropped for this model.
+ * after the routed output reservation plus compaction headroom. An oversized
+ * default headroom scales with the configured pressure fraction.
  * Retention scales the message budget before headroom is deducted.
  *
  * @param policy - merged policy for the exact routed target.
@@ -179,10 +181,12 @@ export function resolveCompactSpec(
       + "the adapter model's contextWindow above the effective request maxTokens",
     )
   }
-  // The default 65,536 headroom is sized for a large official window. On a
-  // smaller declared window it used to disable compaction; drop it and let the
-  // output reservation alone limit pressure.
-  const headroomTokens = policy.headroomTokens < messageBudgetTokens ? policy.headroomTokens : 0
+  if (policy.headroomTokens >= messageBudgetTokens && !policy.headroomIsDefault) {
+    throw new TargetPressureConfigError(targetKey, `compaction-basic: ${targetKey} headroomTokens (${policy.headroomTokens}) must be less than the message budget (${messageBudgetTokens})`)
+  }
+  const headroomTokens = policy.headroomIsDefault
+    ? Math.min(policy.headroomTokens, Math.floor(messageBudgetTokens * (1 - policy.thresholdRatio)))
+    : policy.headroomTokens
   const pressureBudgetTokens = messageBudgetTokens - headroomTokens
   const thresholdTokens = Math.floor(Math.min(
     contextWindow * policy.thresholdRatio,
@@ -201,6 +205,8 @@ export function resolveCompactSpec(
   return deepFreeze({
     target: { ...policy.target },
     contextWindow,
+    headroomIsDefault: policy.headroomIsDefault,
+    effectiveHeadroomTokens: headroomTokens,
     thresholdRatio: policy.thresholdRatio,
     thresholdTokens,
     retainTokens,

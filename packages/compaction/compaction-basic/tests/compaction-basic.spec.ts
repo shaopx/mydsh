@@ -318,6 +318,7 @@ describe('compact configuration and defaults', () => {
     expect(resolved).toEqual({
       thresholdRatio: 0.8,
       headroomTokens: 65_536,
+      headroomIsDefault: true,
       retainRatio: 0.16,
       summarizationProvider: '',
       summarizationModel: '',
@@ -448,19 +449,17 @@ describe('compact configuration and defaults', () => {
     })
   })
 
-  it.each([500, 501])('drops headroom %i that exhausts the remaining capacity', (headroomTokens) => {
+  it.each([500, 501])('rejects configured headroom %i that exhausts the remaining capacity', (headroomTokens) => {
     const policy = resolveTargetPolicy(resolveConfig({ headroomTokens }), { provider: MODEL, model: MODEL })
-    expect(resolveCompactSpec(policy, 1_000, 500)).toMatchObject({
-      thresholdTokens: 500,
-      retainTokens: 80,
-    })
+    expect(() => resolveCompactSpec(policy, 1_000, 500)).toThrow(/headroomTokens.*message budget/)
   })
 
   it('drops the default 64K headroom on a 22K window instead of disabling compaction', () => {
     const policy = resolveTargetPolicy(resolveConfig({}), { provider: 'myllm', model: 'small' })
     expect(resolveCompactSpec(policy, 22_000, 8_192)).toMatchObject({
       contextWindow: 22_000,
-      thresholdTokens: 13_808,
+      thresholdTokens: 11_047,
+      effectiveHeadroomTokens: 2_761,
       retainTokens: 2_209,
     })
   })
@@ -1400,6 +1399,19 @@ async function summarizerHarness(
 }
 
 describe('default one-shot summarizer', () => {
+  it('limits the summary output budget for a small model window', async () => {
+    const { ctx, adapter, compact } = await summarizerHarness([{ type: 'text', text: 'summary' }])
+    vi.spyOn(ctx.llm, 'resolveModelInfo').mockResolvedValue({
+      provider: MODEL,
+      id: MODEL,
+      name: MODEL,
+      context: { contextWindow: 22_000 },
+      defaultMaxTokens: 8_192,
+    })
+    const result = await compact.runSummarize(promptInput('transcript'), agent(conversation(1), MODEL))
+    expect(adapter.lastOptions?.maxTokens).toBe(4_399)
+    expect(result.maxTokens).toBe(4_399)
+  })
   it.each([undefined, '', 'SYSTEM HEAD\n精确前缀\n'])('preserves the routed prefix through region summarization with system %j', async (system) => {
     const { adapter, compact } = await summarizerHarness([{ type: 'text', text: 'summary' }])
     const session = conversation(3, undefined, system)
@@ -1849,7 +1861,8 @@ describe('model-switch pressure', () => {
     const session = conversation(1, 'short')
     const previous = session.requestHeader()
     const selected = { provider: '64k', model: '64k', maxTokens: 4_096 }
-    await expect(request(ctx, session, selected)).resolves.toEqual(selected)
+    if (override) await expect(request(ctx, session, selected)).resolves.toEqual(selected)
+    else await expect(request(ctx, session, selected)).rejects.toMatchObject({ code: 'MODEL_SWITCH_COMPACTION_FAILED' })
     expect(session.requestHeader()).toEqual(previous)
     expect(adapter.lastOptions).toBeUndefined()
   })

@@ -59,6 +59,7 @@ export type ResolvedRetention =
 interface ResolvedPolicyFields {
   readonly thresholdRatio: number
   readonly headroomTokens: number
+  readonly headroomIsDefault: boolean
   readonly summarizationProvider: string
   readonly summarizationModel: string
   readonly maxTokens: number
@@ -81,6 +82,7 @@ export type ResolvedTargetPolicy = ResolvedPolicyFields & ResolvedRetention & {
 export type ResolvedCompactSpec = Omit<ResolvedTargetPolicy, 'retainRatio' | 'retainTokens' | 'headroomTokens'> & {
   /** Adapter-declared full window; token budgets below exclude reserved output tokens. */
   readonly contextWindow: number
+  readonly effectiveHeadroomTokens: number
   readonly thresholdTokens: number
   readonly retainTokens: number
 }
