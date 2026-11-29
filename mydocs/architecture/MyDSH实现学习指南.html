@@ -1,0 +1,100 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MyDSH 实现学习指南</title><style>body{max-width:900px;margin:auto;padding:24px;color:#202632;font:16px/1.8 system-ui,sans-serif}h1,h2{line-height:1.35}section{margin:3em 0}nav,pre{background:#f4f7fb;padding:1em;border-radius:6px}pre{overflow:auto}td,th{padding:.5em;border:1px solid #ccd3dc;text-align:left}table{border-collapse:collapse}a{color:#155aaa}footer a{margin-right:1em;display:inline-block}</style><main><h1>MyDSH 实现学习指南</h1><p>从桌面一次发送开始，走到模型、工具、会话日志，再回到屏幕上的轨迹。适合第一次阅读本仓库、希望随后能定位问题和修改功能的开发者。源码阅读基线为 3065321d2c；案例来自本机 Ollama 会话。</p><p>专题阅读：<a href="沙箱与系统权限.html">沙箱与系统权限</a>，了解 macOS 和 Windows 如何限制 Agent 命令。</p><nav><b>阅读路线</b><ol>
+<li><a href="#c1">先从桌面窗口看整个系统</a></li>
+<li><a href="#c2">启动时，谁把这些能力装在一起</a></li>
+<li><a href="#c3">Session：同一份会话有三种读法</a></li>
+<li><a href="#c4">一次发送如何变成多个模型步骤</a></li>
+<li><a href="#c5">模型与工具如何协作：用食谱还原现场</a></li>
+<li><a href="#c6">32K 窗口：预算、压缩和用量的计算时刻</a></li>
+<li><a href="#c7">从轨迹上的一行追到原始输入</a></li>
+<li><a href="#c8">从一个功能找到该读的包</a></li>
+<li><a href="#c9">动手验证：只读地复盘一轮会话</a></li>
+</ol></nav>
+<section id="c1"><h2>1. 先从桌面窗口看整个系统</h2>打开 MyDSH 后，你能看到聊天输入框、工作区、对话和轨迹。试着把“给我写个食谱”沿执行方向追一遍：窗口提交消息，Host 接受操作，Agent 组织模型输入，模型返回文字或工具调用，工具在 Host 侧执行，Session 记下发生的事，窗口再按需要显示。
+<pre>Electron 窗口中的 Web 客户端
+  ↓ 提交会话操作                  ↑ 订阅资源和增量
+本地 Desktop Host / API
+  ↓
+Agent Loop ↔ Session（会话事件）
+  ├─ LLM 适配器 → Ollama 或内网模型服务
+  └─ 工具执行器 → 文件、命令、交付物等</pre>
+这张图里有两种容易混在一起的“返回”。模型可以返回“请调用 write，参数如下”。真正的文件路径、成功状态和结果内容，要等 Host 执行工具之后才产生。排查“模型说写好了但我没看到文件”时，应该沿工具调用和执行结果往下查。
+<p><b>读完自测</b>　关掉窗口再打开还能看到聊天，是哪一层留下了历史？换 Ollama 后仍能使用同一套轨迹界面，是哪两层把模型协议和界面隔开了？</p><footer><b>对照阅读　</b>
+<a href="../../docs/architecture.zh.md">项目架构与桌面进程</a>
+<a href="../../apps/desktop-host/src/index.ts">桌面 Host 入口</a>
+<a href="06-Node-Electron-pnpm技术栈扫盲.html">Node 与 Electron 入门</a>
+</footer></section>
+<section id="c2"><h2>2. 启动时，谁把这些能力装在一起</h2>先把 Cordis 的 Context 理解为插件取得服务、订阅事件和登记资源的地方。提供方把能力注册进去，使用方通过 ctx 访问。例如模型适配器负责把请求交给特定服务，Agent Loop 依赖统一的模型服务。新增一种模型服务时，核心循环可以继续消费同一套消息和流事件。
+<p>谁决定这一回装哪些插件？profile 选择一组 bundle。bundle 提供插件行和配置，profile 补丁、home 补丁、命令行 overlay 依次覆盖。补丁按行 id 寻址，替换配置时要检查整行的最终值。仓库里能找到某个插件，只能说明源码存在；判断实际行为还要看本次启动装载的配置。</p>
+<p>插件注册也有生命周期。假设同一个工具注册后遇到配置热重载，卸载旧插件时必须释放旧注册，否则下一次调用可能碰到过期定义。阅读插件入口时找三样东西：依赖了哪些服务，向外注册了什么，卸载时由哪个 effect 或监听器解除注册。</p>
+<p><b>练习</b>　在本机 Ollama 配置里依次找到 provider/model、默认选用的模型和 compaction-basic 的模型策略。它们分别回答“能调用谁”“默认调用谁”“何时处理历史”。</p><footer><b>对照阅读　</b>
+<a href="../../docs/learn/cordis-from-zero.html">从零理解 Cordis</a>
+<a href="../../docs/subsystems/boot.zh.md">启动子系统</a>
+<a href="../config/ollama-32k.patch.yml">本机 Ollama 配置</a>
+</footer></section>
+<section id="c3"><h2>3. Session：同一份会话有三种读法</h2>第一种是按序号读事件。seq 表示事件在该会话日志的位置。用户消息、请求头、模型输出、工具调用、工具结果、步骤结束都可以各占一个位置。看“为什么发生”时，这个顺序比聊天气泡更有用。
+<p>第二种是还原某一步的有效历史，源码称为 surface。后来的摘要可以替换一段早期消息。旧事件仍能供回放和诊断，但重建后续请求时，模型看到的是替换后的有效内容。如果把所有日志行逐个拼接，就会把已被摘要替换的原文又算一次。工具定义和请求配置还要从对应时刻的请求头读取。</p>
+<p>第三种是按用途读取派生结果。聊天页关心用户能读的对话，轨迹页关心步骤、来源和耗时，计量插件关心 token 压力。它们可以从相同事件得到不同视图。进程中的 Session 与磁盘上保存的历史也有区别；历史查询可以通过只读句柄打开日志，不必先恢复一个能够执行工具的 Agent。</p>
+<p><b>练习</b>　找一个已经结束的工具调用，对照 tool/call 和 tool/result 的 callId。再找 step/start 和 step/end，用 turn、step 对齐。思考为什么只用“同一轮”无法定位具体哪个模型请求失败。</p><footer><b>对照阅读　</b>
+<a href="../../packages/core/session/src/index.ts">Session 实现</a>
+<a href="../../packages/core/session/src/surface.ts">有效历史折叠</a>
+<a href="../../docs/subsystems/persistence.zh.md">持久化与恢复</a>
+<a href="../../packages/session-query/session-query/src/corpus.ts">历史查询的冷热读取</a>
+</footer></section>
+<section id="c4"><h2>4. 一次发送如何变成多个模型步骤</h2>从 agent.ts 的 turn() 开始。它开启一轮，计算下一步的位置，调用 preStep()。准备阶段领取待处理的输入、确定模型、解析可见工具、组装提示内容，并给预步骤监听器机会进行压缩等处理。满足进入条件后写入 step/start，再执行 step()。因此，一条压缩检查记录可能早于关联步骤的开始标记。
+<p>step() 内还有一层尝试循环。prepareRequest() 解析本次路由和调用配置，刷新运行环境，将适用的系统提示和上下文写进会话，随后消费模型流。模型请求的输入由系统提示、工具说明、有效历史和新消息共同组成。“你好”只有几个字也可能产生上万输入 token。</p>
+<p>模型生成工具调用后，执行器将结果带回会话。驱动器可以在同一轮继续下一步，把新结果交给模型。遇到可恢复的请求错误时，也可能在同一步重新尝试。区分它们的方法是看日志：新的 step/start 表示进入下一步；要判断同一步的失败或重试，检查 assistant/attempt 和相应恢复事件。最后看 turn/end 的原因判断整轮怎样结束。</p>
+<p><b>源码阅读顺序</b>　先只读 turn() 的循环和退出分支，再读 preStep()，最后读 step() 与 prepareRequest()。第一次阅读可以跳过工具实现，只跟踪一次请求前后向 Session 追加了哪些事件。</p><footer><b>对照阅读　</b>
+<a href="../../packages/core/agent-loop/src/agent.ts">Agent 驱动器</a>
+<a href="../../packages/core/agent-loop/src/inbox.ts">待处理消息的收件箱</a>
+<a href="../../docs/agent-lifecycle.zh.md">Agent 生命周期</a>
+<a href="04-agent与agent-loop详解.html">已有逐包详解</a>
+</footer></section>
+<section id="c5"><h2>5. 模型与工具如何协作：用食谱还原现场</h2>这次本地实测中，用户只发送了一次“牛肋条炖土豆怎么做呢？”。会话第 10 轮的执行过程如下。序号属于这份历史，可用来练习读日志。
+<table><tr><th>步骤与事件</th><th>模型返回</th><th>Host 随后执行</th></tr><tr><td>第 1 步，255–258</td><td>570 字符的食谱正文，以及 write 调用</td><td>将同样的 570 字符写入文件，登记调用结果</td></tr><tr><td>第 2 步，260–264</td><td>一个 present 调用</td><td>将文件登记为交付物并返回展示结果</td></tr><tr><td>第 3 步，266–269</td><td>565 字符的最终答复</td><td>步骤和整轮完成</td></tr></table>
+第一步和最后一步正文只有开场句不同。这个例子说明为什么看到两段相似文字仍要查事件：模型独立生成了两次有正文的回答，中间还有一次只有工具调用的模型返回。
+<p>阅读流处理时，留心文字增量、工具调用参数、结束原因和 usage。界面可以逐渐显示文字；执行工具却需要确定工具名并取得可解析的完整参数。工具能否执行还取决于当前步骤的可见工具、权限、审批和各自的运行约束。拒绝、超时或工具自身报错也有执行结果，下一步模型可能据此调整做法。</p>
+<p>尝试换一个问题：“给我食谱，只需在聊天里回复。”比较它的步骤数量。两次结果可能因模型选择而不同，以实际 tool/call 记录判断是否执行了写文件。</p><footer><b>对照阅读　</b>
+<a href="../../docs/tool-execution-pipeline.zh.md">工具运行流水线</a>
+<a href="../../packages/core/tool-executor-native/src/index.ts">原生工具执行器</a>
+<a href="05-llm适配器与流式词汇详解.html">模型适配与流式消息</a>
+<a href="../../docs/subsystems/deliverables.zh.md">交付物子系统</a>
+</footer></section>
+<section id="c6"><h2>6. 32K 窗口：预算、压缩和用量的计算时刻</h2>先区分三个数字。客户端在请求前估算压力；适配器根据路由、窗口和期望输出计算实际传入模型调用的输出上限；服务端在成功响应或错误正文中可能报告自己的计数。三个数字的计算时点、输入表示和 tokenizer 都可能不同。
+<p>以 basic 压缩策略为例，压力阈值取两个限制中的较小值，再向下取整：</p><pre>阈值 = floor(min(窗口 × 阈值比例, 窗口 − 预留输出 − headroom))</pre>
+以窗口 32768、比例 0.65、预留输出 4096、headroom 4096 为例，两项分别为 21299.2 和 24576，生效阈值为 21299。若本次检查估算 18000，则跳过；达到阈值后，某些配置会先裁剪工具结果并重新测量，再选择能安全替换的历史段。摘要自身也有生成预算，成功后新的请求使用摘要和保留的近期上下文。
+<p>UI 底部的百分比会取整并封顶。要解释“显示 100% 却没有摘要”，打开具体请求，看检查发生时的估算、阈值、触发来源、是否裁剪和是否找到可压缩范围。旧会话缺失判定事件时应保留这个未知。网关明确报告输入 28029 加预留输出 4768 超过 32768，则可以直接算出超出 29 token；这与生成完已有一段文字后报告达到输出上限，是两种不同的结束路径。</p>
+<p><b>练习</b>　只改变预留输出，在纸上重算上述阈值。只有当第二项成为较小值时，提高预留输出才会把该配置的触发点提前。</p><footer><b>对照阅读　</b>
+<a href="../../packages/compaction/compaction-basic/src/config.ts">阈值与保留策略</a>
+<a href="../../packages/compaction/compaction-basic/src/index.ts">自动检查与恢复</a>
+<a href="../../packages/llm/llm-pi-ai/src/output-budget.ts">适配器输出预算</a>
+<a href="../../packages/client/ui-conversation/src/client/context-occupancy.ts">百分比展示</a>
+</footer></section>
+<section id="c7"><h2>7. 从轨迹上的一行追到原始输入</h2>绿标“上下文”表示一条来源可识别的注入。时间、工作目录、技能说明都可能贡献文本。轨迹按来源列出，模型调用时合并本步有效内容。区分三个范围：上下文行的尺寸描述单条内容，输入 token 描述一次调用，全会话累计用量又会把多次调用加起来。
+<p>以“历史请求输入为空”为例，沿 UI→Host→Session 追查。TrajectoryTable 确定当前选中的是事件还是请求，以及请求起始序号。Host 用 sessionId 和 seq 找 step/start，优先读取内存会话，需要时只读打开持久日志。找到首次尝试的边界后，折叠此前的消息和请求头，形成检查器 JSON。失败步骤即使没有最终正文，也可以保留有价值的请求输入。</p>
+<p>诊断时先问：这是用户消息行、某次请求的详情，还是整个轮次的状态？其次问：数值来自服务端报告、客户端估算还是文本长度？最后问：看到的是 Session 重建还是协议转换后的 HTTP body？这三个问题能避免把整轮失败错误归给一个先前成功的步骤，也能解释短文本为何伴随很大的请求输入。</p><footer><b>对照阅读　</b>
+<a href="../../packages/client/ui-trajectory/src/client/TrajectoryTable.tsx">轨迹表和详情选择</a>
+<a href="../../packages/client/ui-trajectory/src/index.ts">Host 历史读取</a>
+<a href="../../packages/client/ui-trajectory/src/request-diagnostics.ts">请求诊断构造</a>
+<a href="../../packages/client/ui-trajectory/src/client/trajectory-message-definitions.ts">输入消息分类</a>
+</footer></section>
+<section id="c8"><h2>8. 从一个功能找到该读的包</h2>先判断功能改变了哪一种行为，再沿“谁提供能力、谁调用、结果到哪里”追踪。下面给出打开各专题时可以带着走的问题。
+<table><tr><th>专题</th><th>第一条追踪线索</th></tr><tr><td>文件、命令和权限</td><td>从工具定义找到执行器，再追文件系统、进程或 sandbox 服务。请求审批、用户同意和实际系统操作分别发生在哪里？</td></tr><tr><td>技能和 MCP</td><td>技能给模型提供怎样的使用说明？外部 MCP 工具如何变成可发现的工具？分别检查发现、加入当前请求、实际调用三步。</td></tr><tr><td>子代理、团队和后台任务</td><td>先找谁创建工作、谁拥有会话，再找结果如何回到父任务。前台一个步骤完成时，后台工作是否已结束，需要看各自生命周期。</td></tr><tr><td>SDK、Web 与桌面</td><td>比较客户端入口、通信协议和共用的 Agent/Session。某功能在一种客户端可见，还需核对另一种客户端如何订阅或呈现它。</td></tr><tr><td>设置和凭证</td><td>区分界面输入的值、配置层合成后的值，以及调用瞬间采用的路由。排查模型选择时从实际请求反查。</td></tr><tr><td>附件、浏览器和文档</td><td>沿输入引用、Host 资源和工具结果查找所属服务。会话中出现文件名、工作区有文件、模型能读取正文分别需要什么条件？</td></tr></table>
+<p>每选一个专题，先读子系统中文页的职责和入口，再开一个实际消费者，最后找行为测试中的成功与失败各一例。对“这个包是不是当前产品的一部分”，同时查启动 profile 和 bundle 配置。</p><footer><b>对照阅读　</b>
+<a href="../../docs/subsystems/README.zh.md">按功能检索中文子系统</a>
+<a href="../../packages/README.zh.md">包分组地图</a>
+<a href="../../docs/event-producer-consumer.zh.md">事件生产者与消费者</a>
+<a href="../../docs/tool-catalog.zh.md">工具目录</a>
+<a href="../../docs/api-gateway.zh.md">API 网关</a>
+</footer></section>
+<section id="c9"><h2>9. 动手验证：只读地复盘一轮会话</h2>选择一个已有会话，用同一个问题完成三次阅读。第一次在聊天页记下用户问题、助手回答和产生的文件。第二次进轨迹，记下 turn 和 step，数有几次助手消息、几次工具调用。第三次从日志对照事件顺序。如果这三次得到的“次数”不同，检查自己数的是用户轮次、模型步骤、调用尝试还是工具动作。
+<p>本机使用 Zstandard 压缩的 JSONL 日志时，可将下面第一行换成你选择的真实文件路径；其他存储后端应从对应历史查询入口读取。</p><pre>log='/实际路径/session.v4.jsonl.zstd'
+zstd -dc "$log" | jq -c 'select(.data.turn == 10) |
+  {seq, type, step: .data.step, tool: .data.name, usage: .data.usage}'</pre>
+这条筛选用于数带 turn 的事件。完整重建还要考虑更早生效的请求头和消息，有些 user/message 自身没有 turn。要复盘指定请求的有效输入，优先用请求详情。检查“为何跳过”时找 compaction/decision，检查“是否执行了摘要”时找 compaction/start、summary、end。
+<p><b>结课练习</b>　假设你要在绿色上下文行旁增加尺寸：从哪一层取得未截断的正文？格式化放在哪里？是否需要更改模型请求？再假设你要记录服务端真正收到的输出上限：沿相同路径能否取得这个事实？前者从轨迹节点到列表展示即可，后者必须追到协议适配或传输边界。这两个问题能检验你是否已经能独立定位改动。</p><footer><b>对照阅读　</b>
+<a href="../本机桌面构建与缓存.md">本机桌面构建与缓存</a>
+<a href="../../docs/development.zh.md">构建与开发说明</a>
+<a href="../../docs/testing.zh.md">测试与证据选择</a>
+<a href="index.html">现有核心包深入讲解索引</a>
+</footer></section>
+</main></html>
