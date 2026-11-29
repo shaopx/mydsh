@@ -1096,7 +1096,9 @@ describe('TrajectoryTable', () => {
 
   it('opens the logged input when a failed request has no assistant result', () => {
     const watch = vi.fn((_seq: number, publish: (value: import('@deepseek-ai/dsh-util-values').JsonValue | undefined) => void) => {
-      publish('{"messages":["failed request input"],"maxTokens":4096}')
+      publish(JSON.stringify({ messages: ['failed request input'], diagnostics: { automaticCompaction: [
+        { reason: 'below-threshold', facts: { estimatedTokens: 8500, thresholdTokens: 16000 } },
+      ] } }))
       return () => {}
     })
     render(<TrajectoryTable turns={[{
@@ -1110,6 +1112,7 @@ describe('TrajectoryTable', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Input' }))
     expect(watch.mock.calls[0]?.[0]).toBe(42)
     expect(screen.getByText(/failed request input/)).toBeTruthy()
+    expect(screen.getByText('Skipped: estimated 8500 tok below threshold 16000 tok')).toBeTruthy()
   })
 
   it('shows the custom role tooltip only from the responsive icon', () => {

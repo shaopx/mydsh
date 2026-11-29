@@ -2114,3 +2114,24 @@
   white-space: pre;
   overflow-x: auto;
 }
+
+.compactionChecks {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.compactionChecks > span {
+  flex: none;
+}
+
+.compactionChecks > ul {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}

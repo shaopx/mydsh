@@ -43,6 +43,7 @@ import {
 import type { TrajectoryVirtualRow } from './trajectory-virtual-rows.ts'
 import type { TrajectoryTurnModel } from './layout.ts'
 import { trajectoryPreviewText } from './trajectory-preview.ts'
+import { en } from './locales.ts'
 import type { TrajectoryKey, TrajectoryTranslate } from './locales.ts'
 import { COMPACTION_INTERRUPTED_ERROR } from './copy-codes.ts'
 import { codeProgram, isProgramTool, type CodeProgram } from './code-program.ts'
@@ -2265,6 +2266,23 @@ export function TrajectoryTable({
     return () => { active = false; dispose() }
   }, [resultSeq, watchToolResult, activeTab])
   const resultValue = liveResult?.seq === resultSeq && liveResult?.owner === watchToolResult ? liveResult?.value : undefined
+  const compactionChecks = useMemo(() => {
+    if (activeTab !== 'input' || !selectedRequestInfo || typeof resultValue !== 'string') return undefined
+    let input
+    try {
+      input = JSON.parse(resultValue)
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+      return undefined
+    }
+    const checks = input?.diagnostics?.automaticCompaction
+    if (checks === undefined) return undefined
+    if (!Array.isArray(checks)) return [t('compaction.unrecorded')]
+    return checks.map((check) => {
+      const key = `compaction.${check.reason}`
+      return Object.hasOwn(en, key) ? t(key as TrajectoryKey, check.facts) : String(check.reason)
+    })
+  }, [activeTab, selectedRequestInfo, resultValue, t])
   const selectedProgram = selected === undefined ? undefined : codeProgram(selected.cell)
   const thinkingExpanded = thinkingDisclosure?.recordId === selectedRecordId
     ? thinkingDisclosure.expanded
@@ -3406,9 +3424,17 @@ export function TrajectoryTable({
               </>
             )}
             {selectedRequestInfo !== undefined && activeTab === 'input' && (
-              <pre className={css.payload}>
-                {typeof resultValue === 'string' ? resultValue : t(watchToolResult && resultSeq !== undefined && liveResult?.seq !== resultSeq ? 'history.loadingTrajectory' : 'request.inputReadFailed')}
-              </pre>
+              <>
+                {compactionChecks && (
+                  <section className={css.compactionChecks}>
+                    <span>{t('compaction.heading')}</span>
+                    <ul>{compactionChecks.map((line, index) => <li key={index}>{line}</li>)}</ul>
+                  </section>
+                )}
+                <pre className={css.payload}>
+                  {typeof resultValue === 'string' ? resultValue : t(watchToolResult && resultSeq !== undefined && liveResult?.seq !== resultSeq ? 'history.loadingTrajectory' : 'request.inputReadFailed')}
+                </pre>
+              </>
             )}
             {selectedRequestInfo !== undefined && activeTab === 'options' && (
               <RequestOptions options={selectedRequestOptions} stringWrapping={stringWrapping} t={t} />
