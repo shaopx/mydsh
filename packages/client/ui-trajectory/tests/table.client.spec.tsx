@@ -1006,10 +1006,13 @@ describe('TrajectoryTable', () => {
     expect(failed.getAttribute('data-request-status')).toBe('error')
     expect(failed.getAttribute('data-request-run-index')).toBe('0')
     expect(failed.style.getPropertyValue('--request-boundary-offset')).toBe('0px')
+    expect(failed.textContent).toContain('1')
     expect(retry.getAttribute('data-request-run-index')).toBe('1')
-    expect(retry.style.getPropertyValue('--request-boundary-offset')).toBe('8px')
+    expect(retry.style.getPropertyValue('--request-boundary-offset')).toBe('16px')
+    expect(retry.textContent).toContain('2')
     expect(recovered.getAttribute('data-request-run-index')).toBe('2')
-    expect(recovered.style.getPropertyValue('--request-boundary-offset')).toBe('16px')
+    expect(recovered.style.getPropertyValue('--request-boundary-offset')).toBe('32px')
+    expect(recovered.textContent).toContain('3')
   })
 
   it.each([

@@ -554,6 +554,13 @@ function filterRecords(
   return filtered
 }
 
+/**
+ * Horizontal pitch of adjacent request controls, in pixels.
+ * Equal to `.requestBoundaryControl`'s width so neighboring hit targets abut
+ * instead of covering one another.
+ */
+const REQUEST_BOUNDARY_STRIDE_PX = 16
+
 function requestKey(turn: number | null, group: string): string {
   return `${turn}\u0000${group}`
 }
@@ -2173,9 +2180,9 @@ export function TrajectoryTable({
     let active = true
     const dispose = watchToolResult(resultSeq, (value) => {
       if (active) setLiveResult({ seq: resultSeq, owner: watchToolResult, value })
-    })
+    }, activeTab === 'input')
     return () => { active = false; dispose() }
-  }, [resultSeq, watchToolResult])
+  }, [resultSeq, watchToolResult, activeTab])
   const resultValue = liveResult?.seq === resultSeq && liveResult?.owner === watchToolResult ? liveResult?.value : undefined
   const selectedProgram = selected === undefined ? undefined : codeProgram(selected.cell)
   const thinkingExpanded = thinkingDisclosure?.recordId === selectedRecordId
@@ -2760,7 +2767,7 @@ export function TrajectoryTable({
                 ?? (record.cell.isError === true ? 'error' : undefined)
                   const requestRunIndex = requestBoundaryRuns.get(record.cell.index) ?? 0
                   const requestBoundaryStyle: RequestBoundaryStyle = {
-                    '--request-boundary-offset': `${requestRunIndex * 8}px`,
+                    '--request-boundary-offset': `${requestRunIndex * REQUEST_BOUNDARY_STRIDE_PX}px`,
                   }
                   const requestLabel = request === undefined
                     ? undefined
@@ -2870,7 +2877,9 @@ export function TrajectoryTable({
                               }
                             }}
                             onDoubleClick={(event) => { event.stopPropagation() }}
-                          />
+                          >
+                            <span aria-hidden="true">{request}</span>
+                          </button>
                         )}
                         {record.turn !== null
                     && activeTurn === record.turn
@@ -3294,7 +3303,7 @@ export function TrajectoryTable({
             )}
             {selectedRequestInfo !== undefined && activeTab === 'input' && (
               <pre className={css.payload}>
-                {typeof resultValue === 'string' ? resultValue : t('request.noContent')}
+                {typeof resultValue === 'string' ? resultValue : t(watchToolResult && resultSeq !== undefined && liveResult?.seq !== resultSeq ? 'history.loadingTrajectory' : 'request.inputReadFailed')}
               </pre>
             )}
             {selectedRequestInfo !== undefined && activeTab === 'options' && (

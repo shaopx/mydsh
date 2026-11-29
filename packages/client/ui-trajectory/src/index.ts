@@ -3,8 +3,8 @@ import { addAbortListener } from 'node:events'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { foldRequestHeader } from '@deepseek-ai/dsh-session'
-import type { Session } from '@deepseek-ai/dsh-session'
+import { foldRequestHeader, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tool-executor-ptc'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -21,6 +21,26 @@ interface LiveResults {
 
 function emptyResults(): LiveResults {
   return { values: new Map(), listeners: new Set() }
+}
+
+/**
+ * Sequence just past the last stored event.
+ * A missing step boundary uses this so the prefix keeps the whole log, matching
+ * `Session.seq` rather than the array length.
+ * @param events - contiguous log the inspection is reading.
+ * @returns exclusive end sequence; `0` when the log is empty.
+ */
+function logHorizon(events: readonly SessionEvent[]): number {
+  const last = events.at(-1)
+  // The caller has already found a step/start in this log, so the empty arm does not run.
+  /* v8 ignore next -- step/start was found in this same log */
+  if (last === undefined) return 0
+  return last.seq + 1
+}
+
+/** A stored Session is absent. Checked by name so this host does not import the persistence implementation. */
+function isMissingStoredSession(error: unknown): boolean {
+  return error instanceof Error && error.name === 'SessionPersistenceNotFoundError'
 }
 
 /** Count limit for each live Session's transient tool results. */
@@ -96,10 +116,10 @@ export default class SessionToolResults extends TypertRemoteService {
   }
 
   /**
-   * Inspect one loaded Session's step input or transient tool result.
+   * Inspect historical step input or a live tool result.
    * A step/start sequence reconstructs the first attempt from its log prefix
    * and retains that snapshot until cancellation. Other sequences observe tool
-   * values until eviction or Session disposal. A cold read stays unavailable.
+   * values until eviction or Session disposal. Historical input reads may use a read-only persistence handle.
    * @param request - Authorized Session identity and step/start or result event sequence.
    * @param signal - Remote consumer lifetime.
    * @returns Current availability and changes until cancellation or service disposal.
@@ -113,19 +133,35 @@ export default class SessionToolResults extends TypertRemoteService {
     // complete event sequence up to that step: current surface/header
     // projections describe only the latest state, and no paged historical
     // reader is exposed to this host service yet.
-    // oxlint-disable-next-line typescript/no-deprecated -- Full step prefix needs the whole log; no paged reader is exposed yet.
-    const events = session?.snapshotEvents()
+    let events = session?.snapshotEvents()
+    if (events === undefined && request.requestInput === true) {
+      const persistence = this.ctx.get('sessionPersistence')
+      if (persistence !== undefined && !lifetime.aborted) {
+        try {
+          const reader = await persistence.open(request.sessionId, 'read', { signal: lifetime })
+          try {
+            events = (await reader.read(undefined, undefined, { signal: lifetime })).events
+          } finally {
+            await reader.close()
+          }
+        } catch (error: unknown) {
+          if (lifetime.aborted) return
+          if (!isMissingStoredSession(error)) throw error
+        }
+      }
+    }
     const start = events?.find(event => event.seq === request.seq)
-    if (session !== undefined && events !== undefined && start?.type === 'step/start') {
+    if (events !== undefined && start?.type === 'step/start') {
+      const horizon = logHorizon(events)
       const tail = events.filter(event => event.seq > start.seq)
       const boundary = tail.find(event => event.type === 'assistant/attempt' || event.type === 'assistant/message'
         || event.type === 'step/end' || event.type === 'turn/end')
-      const prefix = events.filter(event => event.seq < (boundary?.seq ?? session.seq))
+      const prefix = events.filter(event => event.seq < (boundary?.seq ?? horizon))
       const messages = messagesForPrefix(prefix, this.ctx.sessions.messageProjections)
       const header = foldRequestHeader(prefix)
       const end = tail.find(event => event.type === 'step/end'
         || event.type === 'turn/end' || event.type === 'step/start')
-      const outcome = tail.filter(event => event.seq < (end?.seq ?? session.seq))
+      const outcome = tail.filter(event => event.seq < (end?.seq ?? horizon))
       const turnEnd = tail.find(event => event.type === 'turn/end' && event.data.turn === start.data.turn)
       const diagnostics = buildRequestDiagnostics({
         allEvents: events, prefix, messages, header, stepStart: start,

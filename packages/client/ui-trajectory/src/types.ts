@@ -5,6 +5,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 /** Live-only tool result inspection; never part of Session history or projections. */
 export interface SessionToolResultRequest {
   readonly sessionId: SessionId
+  readonly requestInput?: boolean
   readonly seq: number
 }
 

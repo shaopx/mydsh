@@ -155,6 +155,98 @@ function usageRecords(outcome: readonly SessionEvent[]): Record<string, unknown>
   })
 }
 
+/** One `LlmFailure` already stored on the Session log, plus an optional reading of its text. */
+export interface RecordedFailure {
+  readonly eventType: string
+  readonly seq: number
+  /** Failure text stored on the event. This may be provider text after adapter flattening; it is not a separately captured HTTP body. */
+  readonly message: string
+  readonly code: string
+  /** `LlmFailure.status` when the log stored one. */
+  readonly httpStatus: number | 'not recorded'
+  /**
+   * Numbers taken from a failure sentence that states a context length and a
+   * messages/completion split. Omitted when the text has no such sentence.
+   * The numbers are a reading of `message`, not extra provider fields.
+   */
+  readonly parsedContextLimit?: {
+    readonly contextLength: number
+    readonly messageTokens: number
+    readonly completionTokens: number
+    readonly source: 'auxiliary parse of the recorded failure text'
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' ? value as Record<string, unknown> : undefined
+}
+
+function failureFields(value: unknown): { message: string; code: string; httpStatus: number | undefined } | undefined {
+  const record = asRecord(value)
+  if (record === undefined) return undefined
+  const message = record['message']
+  const code = record['code']
+  if (typeof message !== 'string' || message.length === 0 || typeof code !== 'string' || code.length === 0) return undefined
+  const status = record['status']
+  return {
+    message,
+    code,
+    httpStatus: typeof status === 'number' && Number.isInteger(status) ? status : undefined,
+  }
+}
+
+// OpenAI-compatible gateways reject with this sentence. Other wordings stay
+// unparsed so a guess cannot be shown as a measurement.
+const LABELED_CONTEXT_LIMIT = /context length is (\d+) tokens\b[\s\S]{0,200}?\((\d+) in the messages, (\d+) in the completion\)/i
+
+function parsedContextLimit(message: string): RecordedFailure['parsedContextLimit'] {
+  const match = LABELED_CONTEXT_LIMIT.exec(message)
+  if (match === null) return undefined
+  return {
+    contextLength: Number(match[1]),
+    messageTokens: Number(match[2]),
+    completionTokens: Number(match[3]),
+    source: 'auxiliary parse of the recorded failure text',
+  }
+}
+
+/**
+ * Read `LlmFailure` facts already stored on attempt outcome events.
+ *
+ * `failure` covers provider retry records, `error` covers a top-level failure
+ * object, and `reason.error` covers `turn/end`. Text that does not state the
+ * labeled context split contributes no parsed numbers.
+ * @param events - outcome events, including `turn/end` when it falls outside the step slice.
+ * @returns one record per stored failure, in log order.
+ */
+export function readRecordedFailures(
+  events: readonly { readonly type: string; readonly seq: number; readonly data: unknown }[],
+): RecordedFailure[] {
+  return events.flatMap((event) => {
+    const data = asRecord(event.data)
+    if (data === undefined) return []
+    const reason = asRecord(data['reason'])
+    const candidates = [
+      data['failure'],
+      data['error'],
+      reason?.['kind'] === 'error' ? reason['error'] : undefined,
+    ]
+    return candidates.flatMap((candidate) => {
+      const failure = failureFields(candidate)
+      if (failure === undefined) return []
+      const parsed = parsedContextLimit(failure.message)
+      return [{
+        eventType: event.type,
+        seq: event.seq,
+        message: failure.message,
+        code: failure.code,
+        httpStatus: failure.httpStatus ?? NOT_RECORDED,
+        ...parsed === undefined ? {} : { parsedContextLimit: parsed },
+      }]
+    })
+  })
+}
+
 /** Extract structured error facts already durable in the log. */
 function errorRecords(outcome: readonly SessionEvent[], turnEnd: SessionEvent | undefined): Record<string, unknown>[] {
   const records = outcome.flatMap((event) => {
@@ -207,15 +299,20 @@ export function buildRequestDiagnostics(input: RequestDiagnosticsInput): Record<
   const status = mappedKind ?? (end === undefined ? 'in progress' : 'step closed without a recorded turn end')
   const usage = usageRecords(outcome)
   const configMaxTokens = config['maxTokens']
+  const failureEvents = turnEnd === undefined || outcome.some(event => event.seq === turnEnd.seq)
+    ? outcome
+    : [...outcome, turnEnd]
+  const recordedFailures = readRecordedFailures(failureEvents)
+  const recordedHttpStatus = recordedFailures.find(failure => failure.httpStatus !== NOT_RECORDED)?.httpStatus
 
   return {
     capture: {
-      level: 'session-log reconstruction (durable events, loaded Session)',
+      level: 'session-log reconstruction (durable events)',
       wireRequest: NOT_CAPTURED,
       wireRequestReason: 'The llm-pi-ai adapter does not persist the serialized provider HTTP body; this view is rebuilt from Session events and excludes provider protocol transformations.',
       completeness: 'partial — only fields already durable in the Session log are populated',
       privacy: 'No auth headers, cookies, tokens or URL credentials are collected; only existing durable Session payloads are shown.',
-      persistence: 'Rebuilt on read from the loaded Session; unavailable when the Session is not loaded.',
+      persistence: 'Rebuilt from live or persisted Session events.',
     },
     units: {
       characters: 'JSON.stringify(message).length — JavaScript UTF-16 code units, NOT tokens and NOT bytes',
@@ -279,7 +376,12 @@ export function buildRequestDiagnostics(input: RequestDiagnosticsInput): Record<
       finishReason: turnReason ?? NOT_RECORDED,
       finishReasonSource: turnEnd === undefined ? NOT_RECORDED : 'turn/end — mapped harness reason, not the raw provider stop reason',
       providerFinishReason: NOT_CAPTURED,
-      httpStatus: NOT_CAPTURED,
+      httpStatus: recordedHttpStatus ?? NOT_RECORDED,
+      httpStatusSource: recordedHttpStatus === undefined
+        ? NOT_RECORDED
+        : 'LlmFailure.status stored on a Session event — not a separately captured HTTP response',
+      recordedFailures,
+      recordedFailureText: recordedFailures[0]?.message ?? NOT_RECORDED,
       providerErrorBody: NOT_CAPTURED,
       errorRecords: errorRecords(outcome, turnEnd),
       usage,

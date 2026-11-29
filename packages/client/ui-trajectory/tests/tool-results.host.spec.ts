@@ -1,5 +1,5 @@
 /** Live tool inspection shares the real Session's unload lifetime, never its replay data. */
-import { Context } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { expect, it, onTestFinished } from 'vitest'
 import type { Agent } from '@deepseek-ai/dsh-agent'
@@ -8,9 +8,11 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createAssistantMessage, createToolResultMessage } from '@deepseek-ai/dsh-llm'
 import type { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
+import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import SessionToolResults, { type Config } from '../src/index.ts'
+import { buildRequestDiagnostics, readRecordedFailures } from '../src/request-diagnostics.ts'
 import type { SessionToolResultValue } from '../src/types.ts'
 
 async function setup(value: JsonValue = { answer: 42 }, config: Partial<Config> = {}) {
@@ -44,11 +46,13 @@ async function setup(value: JsonValue = { answer: 42 }, config: Partial<Config> 
     if (event === undefined) throw new Error('tool result missing')
     return event
   }
-  function watch(seq: number, sessionId = agent.session.id) {
+  function watch(seq: number, sessionId = agent.session.id, requestInput?: boolean) {
     const abort = new AbortController()
     // The remote method is declared as AsyncIterable, whose iterator defaults
     // its return type to `any`; the host-side generator actually ends cleanly.
-    const stream = results.watch({ sessionId, seq }, abort.signal) as AsyncGenerator<SessionToolResultValue, undefined>
+    const stream = results.watch({
+      sessionId, seq, ...requestInput === true ? { requestInput } : {},
+    }, abort.signal) as AsyncGenerator<SessionToolResultValue, undefined>
     onTestFinished(async () => { abort.abort(); await stream.return(undefined) })
     return stream
   }
@@ -341,7 +345,14 @@ it('labels reconstructed diagnostics and never presents characters as tokens', a
         totals: { characters: number; utf8Bytes: number }
         deltaFromPreviousRequest: unknown
       }
-      outcome: { status: string; usage: unknown[]; providerErrorBody: string }
+      outcome: {
+        status: string
+        usage: unknown[]
+        providerErrorBody: string
+        recordedFailures: unknown[]
+        httpStatus: string
+        recordedFailureText: string
+      }
       wire: { serializedBody: string }
     }
     messageSizes: { characters: number; utf8Bytes: number }[]
@@ -369,4 +380,179 @@ it('labels reconstructed diagnostics and never presents characters as tokens', a
   expect(snapshot.diagnostics.outcome.usage).toHaveLength(1)
   expect(JSON.stringify(snapshot.diagnostics.outcome.usage)).toContain('28029')
   expect(snapshot.diagnostics.outcome.providerErrorBody).toBe('not captured')
+  expect(snapshot.diagnostics.outcome.recordedFailures).toEqual([])
+  expect(snapshot.diagnostics.outcome.httpStatus).toBe('not recorded')
+  expect(snapshot.diagnostics.outcome.recordedFailureText).toBe('not recorded')
+})
+
+const GATEWAY_OVERFLOW = '400 This model\'s maximum context length is 32768 tokens. However, you requested 32797 tokens (28029 in the messages, 4768 in the completion).'
+
+it('keeps a recorded gateway failure and labels the parsed window numbers as a reading of that text', async () => {
+  const { agent, watch } = await setup(null)
+  const session = agent.session
+  session.append('turn/start', { turn: 1 })
+  const start = session.append('step/start', { turn: 1, step: 1 })
+  session.append('assistant/attempt', { turn: 1, step: 1, stream: [] })
+  session.append('step/end', { turn: 1, step: 1 })
+  session.append('turn/end', {
+    turn: 1,
+    reason: {
+      kind: 'error',
+      error: { message: GATEWAY_OVERFLOW, code: 'CONTEXT_WINDOW_EXCEEDED', status: 400 },
+    },
+  })
+  const frame = (await watch(start.seq).next()).value
+  if (frame?.available !== true || typeof frame.value !== 'string') throw new Error('request inspection missing')
+  const snapshot = JSON.parse(frame.value) as {
+    diagnostics: {
+      outcome: {
+        recordedFailureText: string
+        httpStatus: number
+        providerErrorBody: string
+        recordedFailures: { parsedContextLimit?: { contextLength: number; messageTokens: number; completionTokens: number } }[]
+      }
+    }
+  }
+  expect(snapshot.diagnostics.outcome.recordedFailureText).toBe(GATEWAY_OVERFLOW)
+  expect(snapshot.diagnostics.outcome.httpStatus).toBe(400)
+  expect(snapshot.diagnostics.outcome.providerErrorBody).toBe('not captured')
+  expect(snapshot.diagnostics.outcome.recordedFailures[0]?.parsedContextLimit).toEqual({
+    contextLength: 32768,
+    messageTokens: 28029,
+    completionTokens: 4768,
+    source: 'auxiliary parse of the recorded failure text',
+  })
+})
+
+it('reads failure objects from retry records and ignores text that does not state the split', () => {
+  expect(readRecordedFailures([
+    { type: 'llm/retry', seq: 4, data: { failure: { message: 'socket hang up', code: 'TRANSPORT', status: 400.5 } } },
+    { type: 'note', seq: 5, data: null },
+    { type: 'note', seq: 6, data: { error: { message: '', code: 'X' }, reason: null, failure: 1 } },
+    { type: 'note', seq: 9, data: 'nope' },
+    { type: 'note', seq: 10, data: { failure: { message: 1, code: 'X' } } },
+    { type: 'note', seq: 11, data: { failure: { message: 'x', code: 1 } } },
+    { type: 'turn/end', seq: 7, data: { reason: { kind: 'completed' } } },
+    {
+      type: 'turn/end', seq: 8,
+      data: { reason: { kind: 'error', error: { message: GATEWAY_OVERFLOW, code: 'CONTEXT_WINDOW_EXCEEDED' } } },
+    },
+  ])).toEqual([
+    { eventType: 'llm/retry', seq: 4, message: 'socket hang up', code: 'TRANSPORT', httpStatus: 'not recorded' },
+    {
+      eventType: 'turn/end', seq: 8, message: GATEWAY_OVERFLOW, code: 'CONTEXT_WINDOW_EXCEEDED', httpStatus: 'not recorded',
+      parsedContextLimit: {
+        contextLength: 32768, messageTokens: 28029, completionTokens: 4768,
+        source: 'auxiliary parse of the recorded failure text',
+      },
+    },
+  ])
+})
+
+it('does not duplicate a turn end that is already in the outcome slice', async () => {
+  const { ctx, agent } = await setup(null)
+  const session = agent.session
+  session.append('turn/start', { turn: 1 })
+  const start = session.append('step/start', { turn: 1, step: 1 })
+  const turnEnd = session.append('turn/end', {
+    turn: 1,
+    reason: { kind: 'error', error: { message: 'timed out', code: 'TIMEOUT' } },
+  })
+  const diagnostics = buildRequestDiagnostics({
+    allEvents: session.snapshotEvents(),
+    prefix: session.snapshotEvents().filter(event => event.seq <= start.seq),
+    messages: [],
+    header: undefined,
+    stepStart: start,
+    end: undefined,
+    outcome: [turnEnd],
+    turnEnd,
+    messageProjections: ctx.sessions.messageProjections,
+  }) as { outcome: { recordedFailures: { seq: number }[] } }
+  expect(diagnostics.outcome.recordedFailures.map(failure => failure.seq)).toEqual([turnEnd.seq])
+})
+
+it('reconstructs request input from storage when the Session is not loaded', async () => {
+  const { ctx, agent, watch } = await setup(null)
+  const session = agent.session
+  session.append('turn/start', { turn: 1 })
+  const start = session.append('step/start', { turn: 1, step: 1 })
+  session.append('user/message', {
+    id: brandString<MessageId>('stored-input'), source: { kind: 'user' },
+    role: 'user', content: [{ type: 'text', text: 'stored history' }],
+  }, { surfaceOp: 'append' })
+  const stored = session.snapshotEvents()
+  const storedId = brandString<SessionId>('stored-history')
+  const opened: SessionId[] = []
+  let closed = false
+  await ctx.plugin(class StoredSessionLog extends Service {
+    constructor(inner: Context) {
+      super(inner, 'sessionPersistence')
+    }
+
+    async open(id: SessionId): Promise<{ read(): Promise<{ events: readonly SessionEvent[] }>; close(): Promise<void> }> {
+      opened.push(id)
+      if (id !== storedId) throw new SessionPersistenceNotFoundError(id)
+      return {
+        async read() { return { events: stored } },
+        async close() { closed = true },
+      }
+    }
+  })
+  const liveFrame = (await watch(start.seq, session.id, true).next()).value
+  expect(typeof liveFrame === 'object' && liveFrame?.available).toBe(true)
+  expect(opened).toEqual([])
+
+  const coldFrame = (await watch(start.seq, storedId, true).next()).value
+  if (coldFrame?.available !== true || typeof coldFrame.value !== 'string') throw new Error('stored inspection missing')
+  expect(coldFrame.value).toContain('stored history')
+  expect(coldFrame.value).toContain('in progress')
+  expect(opened).toEqual([storedId])
+  expect(closed).toBe(true)
+
+  expect((await watch(start.seq, brandString<SessionId>('absent'), true).next()).value).toEqual({ available: false })
+})
+
+it('reports a storage read failure and stops when the read is cancelled', async () => {
+  const { ctx, results } = await setup(null)
+  await ctx.plugin(class BrokenSessionLog extends Service {
+    constructor(inner: Context) {
+      super(inner, 'sessionPersistence')
+    }
+
+    async open(): Promise<never> {
+      throw new Error('disk')
+    }
+  })
+  const abort = new AbortController()
+  const stream = results.watch({
+    sessionId: brandString<SessionId>('broken'), seq: 1, requestInput: true,
+  }, abort.signal) as AsyncGenerator<SessionToolResultValue, undefined>
+  onTestFinished(() => { abort.abort() })
+  await expect(stream.next()).rejects.toThrow('disk')
+})
+
+it('ends a stored-input read that aborts while opening', async () => {
+  const { ctx, results } = await setup(null)
+  const abort = new AbortController()
+  await ctx.plugin(class AbortingSessionLog extends Service {
+    constructor(inner: Context) {
+      super(inner, 'sessionPersistence')
+    }
+
+    async open(_id: SessionId, _access: string, options?: { signal?: AbortSignal }): Promise<never> {
+      abort.abort()
+      if (options?.signal?.aborted) throw new Error('aborted')
+      throw new Error('open continued')
+    }
+  })
+  const stream = results.watch({
+    sessionId: brandString<SessionId>('cancelled'), seq: 1, requestInput: true,
+  }, abort.signal) as AsyncGenerator<SessionToolResultValue, undefined>
+  expect((await stream.next()).done).toBe(true)
+})
+
+it('leaves stored input unavailable when persistence is not installed', async () => {
+  const { watch } = await setup(null)
+  expect((await watch(1, brandString<SessionId>('unloaded'), true).next()).value).toEqual({ available: false })
 })

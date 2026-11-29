@@ -5,7 +5,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
 /** Observe one result until the inspector releases it; undefined denotes unavailable. */
-export type WatchToolResult = (seq: number, publish: (value: JsonValue | undefined) => void) => () => void
+export type WatchToolResult = (seq: number, publish: (value: JsonValue | undefined) => void, requestInput?: boolean) => () => void
 
 /**
  * Bind an ephemeral inspector stream to one Session.
@@ -19,12 +19,12 @@ export function createToolResultWatcher(
   sessionId: SessionId,
   report: (error: unknown) => void,
 ): WatchToolResult {
-  return (seq, publish) => {
+  return (seq, publish, requestInput) => {
     const lifetime = { stopped: false }
     const clear = (): void => { if (!lifetime.stopped) publish(undefined) }
     const stream = remote.$stream<SessionToolResultValue>({
       name: 'live tool result',
-      open: signal => remote.toolResults.watch({ sessionId, seq }, signal),
+      open: signal => remote.toolResults.watch({ sessionId, seq, ...(requestInput ? { requestInput } : {}) }, signal),
       ended: () => new Error('live tool result stream ended'),
       carrierFailed: clear,
     })

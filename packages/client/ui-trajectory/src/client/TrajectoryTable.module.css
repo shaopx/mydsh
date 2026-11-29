@@ -224,30 +224,20 @@
   z-index: 6;
   top: -8px;
   left: calc(var(--request-boundary-base-left) + var(--request-boundary-offset, 0px));
+  /* Keep this width equal to REQUEST_BOUNDARY_STRIDE_PX in TrajectoryTable.tsx. */
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 16px;
   height: 16px;
   padding: 0;
   border: 0;
-  background: transparent;
+  border-radius: 2px;
+  color: var(--dsw-alias-label-caption);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: 0 0 0 1px var(--dsw-alias-border-l1);
+  font: 500 9px/16px var(--ds-font-family-code);
   cursor: pointer;
-}
-
-.requestBoundaryControl::before {
-  position: absolute;
-  top: 5.5px;
-  left: 5.5px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  corner-shape: round;
-  background: var(--dsw-alias-label-caption);
-  box-shadow:
-    0 0 0 2px var(--dsw-alias-bg-layer-1),
-    0 0 0 3px transparent;
-  content: '';
-  transition:
-    background 120ms var(--ds-ease-in-out),
-    box-shadow 120ms var(--ds-ease-in-out);
 }
 
 .requestBoundaryControl::after {
@@ -273,18 +263,15 @@
   white-space: nowrap;
 }
 
-.requestBoundaryControl:focus-visible::before {
-  background: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
-}
-
 @media (hover: hover) {
-  .requestBoundaryControl:hover::before {
-    background: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
+  .requestBoundaryControl:hover {
+    color: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
   }
 }
 
-.requestBoundaryControlActive::before,
-.requestBoundaryControlActive:focus-visible::before {
+.requestBoundaryControlActive,
+.requestBoundaryControlActive:focus-visible {
+  color: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
   background: color-mix(
     in srgb,
     var(--dsw-alias-brand-primary-new-colorprimary-new-color) 18%,
@@ -294,7 +281,8 @@
 }
 
 @media (hover: hover) {
-  .requestBoundaryControlActive:hover::before {
+  .requestBoundaryControlActive:hover {
+    color: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
     background: color-mix(
       in srgb,
       var(--dsw-alias-brand-primary-new-colorprimary-new-color) 18%,
@@ -304,14 +292,14 @@
   }
 }
 
-.requestBoundaryControl[data-request-status='error']::before,
-.requestBoundaryControl[data-request-status='error']:focus-visible::before {
-  background: var(--dsw-alias-state-error-primary);
+.requestBoundaryControl[data-request-status='error'],
+.requestBoundaryControl[data-request-status='error']:focus-visible {
+  color: var(--dsw-alias-state-error-primary);
 }
 
 @media (hover: hover) {
-  .requestBoundaryControl[data-request-status='error']:hover::before {
-    background: var(--dsw-alias-state-error-primary);
+  .requestBoundaryControl[data-request-status='error']:hover {
+    color: var(--dsw-alias-state-error-primary);
   }
 }
 
@@ -329,6 +317,7 @@
 
 .requestBoundaryControl:focus-visible {
   outline: none;
+  color: var(--dsw-alias-brand-primary-new-colorprimary-new-color);
 }
 
 @media (hover: hover) {
