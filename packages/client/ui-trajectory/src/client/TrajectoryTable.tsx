@@ -33,7 +33,10 @@ import type {
 import type {
   AssistantMetricDetail, TrajectoryCellKind, TrajectoryCellProps, TrajectorySourceBlock,
 } from './trajectory-record.ts'
-import { formatElapsedSeconds, trajectoryRecordId } from './trajectory-record.ts'
+import {
+  formatCompactTokenCount, formatDecimalByteSize, formatElapsedSeconds, formatGroupedInteger,
+  reportedInputTokens, trajectoryRecordId,
+} from './trajectory-record.ts'
 import {
   groupTrajectoryVirtualRows, trajectoryVirtualRecordKey,
 } from './trajectory-virtual-rows.ts'
@@ -472,6 +475,8 @@ interface TrajectoryRequestNumberBase {
   model?: string
   requestConfig?: AssistantRequestConfig
   usage?: TrajectoryUsage
+  /** True when `usage` sums reports kept across retries. */
+  usageCombinedAttempts?: boolean
   cumulativeUsage?: TrajectoryUsage
 }
 
@@ -803,25 +808,39 @@ function TokenRows({ cell, t }: { cell: TrajectoryCellProps; t: TrajectoryTransl
   )
 }
 
-function inputTotal(usage: TrajectoryUsage): number | undefined {
-  if (
-    usage.input === undefined
-    && usage.cacheRead === undefined
-    && usage.cacheWrite === undefined
-  ) return undefined
-  return (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0)
-}
-
-function UsageRows({ usage, t }: { usage: TrajectoryUsage | undefined; t: TrajectoryTranslate }) {
+function UsageRows({
+  usage,
+  annotateInput = false,
+  attemptTotal = false,
+  t,
+}: {
+  usage: TrajectoryUsage | undefined
+  annotateInput?: boolean
+  attemptTotal?: boolean
+  t: TrajectoryTranslate
+}) {
   if (usage === undefined) return <p className={css.noPayload}>{t('usage.notReported')}</p>
-  const totalInput = inputTotal(usage)
+  const totalInput = reportedInputTokens(usage)
+  const inputSource = !annotateInput || totalInput === undefined
+    ? undefined
+    : [
+      t('unit.tokens', { value: formatGroupedInteger(totalInput) }),
+      ...(attemptTotal ? [t('usage.attemptTotal')] : []),
+      t('usage.serverReported'),
+    ].join(' · ')
   const otherOutput = usage.output !== undefined && usage.reasoning !== undefined
     ? usage.output - usage.reasoning
     : undefined
   return (
     <dl className={css.overview}>
-      {totalInput !== undefined && (
+      {inputSource !== undefined && (
+        <div><dt>{t('usage.input')}</dt><dd>{inputSource}</dd></div>
+      )}
+      {inputSource === undefined && totalInput !== undefined && (
         <div><dt>{t('usage.input')}</dt><dd>{t('unit.tokens', { value: totalInput })}</dd></div>
+      )}
+      {annotateInput && totalInput === undefined && (
+        <div><dt>{t('usage.input')}</dt><dd>{t('usage.inputMissing')}</dd></div>
       )}
       {usage.cacheRead !== undefined && (
         <div className={css.requestTokenDetail}>
@@ -863,17 +882,19 @@ function UsageRows({ usage, t }: { usage: TrajectoryUsage | undefined; t: Trajec
 function RequestUsagePanel({
   usage,
   cumulative,
+  attemptTotal = false,
   t,
 }: {
   usage: TrajectoryUsage | undefined
   cumulative: TrajectoryUsage | undefined
+  attemptTotal?: boolean
   t: TrajectoryTranslate
 }) {
   return (
     <div className={css.usagePanel}>
       <section className={css.usageGroup}>
         <h4 className={css.usageHeading}>{t('usage.thisRequest')}</h4>
-        <UsageRows usage={usage} t={t} />
+        <UsageRows usage={usage} annotateInput attemptTotal={attemptTotal} t={t} />
       </section>
       <section className={css.usageGroup}>
         <h4 className={css.usageHeading}>{t('usage.sessionCumulative')}</h4>
@@ -1033,6 +1054,66 @@ function detailTabs(record: TableRecord): readonly DetailTabItem[] {
     { id: 'schema', labelKey: 'tab.schema' },
     { id: 'timing', labelKey: 'tab.timing' },
   ]
+}
+
+interface RowMeasure {
+  compact: string
+  exact: string
+}
+
+function contextRowMeasure(cell: TrajectoryCellProps, t: TrajectoryTranslate): RowMeasure | undefined {
+  if (cell.kind !== 'context' || cell.contextTextBytes === undefined) return undefined
+  const size = formatDecimalByteSize(cell.contextTextBytes)
+  const unitKey = size.unit === 'KB'
+    ? 'measure.kilobytes'
+    : size.unit === 'MB'
+      ? 'measure.megabytes'
+      : 'measure.bytes'
+  const exact = [
+    t('measure.contextExact', { bytes: formatGroupedInteger(cell.contextTextBytes) }),
+    ...(cell.contextTextPartial === true ? [t('measure.contextTextOnly')] : []),
+  ].join(' · ')
+  return { compact: t(unitKey, { value: size.amount }), exact }
+}
+
+function usageFromAssistant(cell: TrajectoryCellProps | undefined): TrajectoryUsage | undefined {
+  if (cell === undefined) return undefined
+  const usage: TrajectoryUsage = {
+    ...(cell.input === undefined ? {} : { input: cell.input }),
+    ...(cell.cacheRead === undefined ? {} : { cacheRead: cell.cacheRead }),
+    ...(cell.cacheWrite === undefined ? {} : { cacheWrite: cell.cacheWrite }),
+    ...(cell.output === undefined ? {} : { output: cell.output }),
+    ...(cell.think === undefined ? {} : { reasoning: cell.think }),
+  }
+  if (
+    usage.input === undefined
+    && usage.cacheRead === undefined
+    && usage.cacheWrite === undefined
+    && usage.output === undefined
+    && usage.reasoning === undefined
+  ) return undefined
+  return usage
+}
+
+function requestInputMeasure(
+  request: TrajectoryRequestNumber | undefined,
+  t: TrajectoryTranslate,
+): RowMeasure | undefined {
+  if (request?.usage === undefined) return undefined
+  const total = reportedInputTokens(request.usage)
+  if (total === undefined) return undefined
+  const attempts = request.usageCombinedAttempts === true
+  return {
+    compact: t(attempts ? 'measure.tokensAttemptTotal' : 'measure.tokens', {
+      value: formatCompactTokenCount(total),
+    }),
+    exact: [
+      t('usage.input'),
+      t('unit.tokens', { value: formatGroupedInteger(total) }),
+      ...(attempts ? [t('usage.attemptTotal')] : []),
+      t('usage.serverReported'),
+    ].join(' · '),
+  }
 }
 
 function recordDisplayText(cell: TrajectoryCellProps, t: TrajectoryTranslate): string {
@@ -2337,27 +2418,8 @@ export function TrajectoryTable({
   const selectedRequestResult = selectedRequestResultTemplate === undefined
     ? undefined
     : currentRecord(selectedRequestResultTemplate)
-  const selectedRequestUsage = selectedRequestInfo?.usage ?? (
-    selectedRequestAssistant === undefined
-      ? undefined
-      : {
-        ...(selectedRequestAssistant.cell.input === undefined
-          ? {}
-          : { input: selectedRequestAssistant.cell.input }),
-        ...(selectedRequestAssistant.cell.cacheRead === undefined
-          ? {}
-          : { cacheRead: selectedRequestAssistant.cell.cacheRead }),
-        ...(selectedRequestAssistant.cell.cacheWrite === undefined
-          ? {}
-          : { cacheWrite: selectedRequestAssistant.cell.cacheWrite }),
-        ...(selectedRequestAssistant.cell.output === undefined
-          ? {}
-          : { output: selectedRequestAssistant.cell.output }),
-        ...(selectedRequestAssistant.cell.think === undefined
-          ? {}
-          : { reasoning: selectedRequestAssistant.cell.think }),
-      }
-  )
+  const selectedRequestUsage = selectedRequestInfo?.usage
+    ?? usageFromAssistant(selectedRequestAssistant?.cell)
   const selectedRequestCumulativeUsage =
     selectedRequestInfo?.cumulativeUsage ?? selectedRequestUsage
   const selectedRequestOptions = selectedRequestInfo?.requestConfig
@@ -2774,6 +2836,13 @@ export function TrajectoryTable({
                     : t(requestInfo?.purpose === 'compaction'
                       ? 'request.labelCompaction'
                       : 'request.label', { request })
+                  const contextMeasure = isCollapsedSummary
+                    ? undefined
+                    : contextRowMeasure(record.cell, t)
+                  const requestMeasure = requestInputMeasure(requestInfo, t)
+                  const rowDescription = [contextMeasure?.exact, requestMeasure?.exact]
+                    .filter(value => value !== undefined)
+                    .join(' ')
                   const requestSelected = requestInfo !== undefined
                 && selectedRequest?.identity === requestIdentity(requestInfo)
                   const sectionActive = record.turn === null
@@ -2798,6 +2867,7 @@ export function TrajectoryTable({
                             kind: t(KIND_LABEL_KEY[record.cell.kind]),
                             content: listDisplayText || t('request.noContent'),
                           })}
+                      aria-description={rowDescription === '' ? undefined : rowDescription}
                       aria-selected={!isCollapsedSummary && !isRequestOnly && selectedIndex === record.cell.index}
                       data-kind={record.cell.kind}
                       data-trajectory-row-key={trajectoryVirtualRecordKey(record)}
@@ -2865,8 +2935,11 @@ export function TrajectoryTable({
                               ? `${css.requestBoundaryControl} ${css.requestBoundaryControlActive}`
                               : css.requestBoundaryControl}
                             aria-label={requestLabel}
+                            aria-description={requestMeasure?.exact}
                             aria-pressed={requestSelected}
-                            data-label={requestLabel}
+                            data-label={requestMeasure === undefined
+                              ? requestLabel
+                              : `${requestLabel} · ${requestMeasure.compact}`}
                             data-request-run-index={requestRunIndex}
                             data-request-status={requestStatus}
                             style={requestBoundaryStyle}
@@ -2953,42 +3026,68 @@ export function TrajectoryTable({
                       </td>
                       <td className={css.content}>
                         {isRequestOnly
-                          ? null
-                          : record.collapsedSummary !== undefined
-                            ? (
-                              <span className={css.collapsedTurnContent} title={record.collapsedSummary}>
-                                <span className={css.collapsedTurnEllipsis}>…</span>
-                                <span className={css.collapsedTurnText}>{record.collapsedSummary}</span>
-                              </span>
-                            )
+                          ? requestMeasure === undefined
+                            ? null
                             : (
-                              <span
-                                className={resultText === undefined ? css.contentText : css.resultPreview}
-                                title={resultText === undefined
-                                  ? listDisplayText
-                                  : `${listDisplayText} → ${resultText}`}
-                              >
-                                <span className={resultText === undefined ? undefined : css.resultRequest}>
-                                  <RecordListText
-                                    displayText={displayText}
-                                    toolCallOnly={toolCallOnly}
-                                    toolCallText={toolCallText}
-                                    t={t}
-                                  />
+                              <div className={css.requestOnlyLine}>
+                                <span
+                                  className={`${css.rowMeasure} ${css.requestOnlyMeasure}`}
+                                  title={requestMeasure.exact}
+                                  aria-hidden="true"
+                                >
+                                  {requestMeasure.compact}
                                 </span>
-                                {resultText !== undefined && (
-                                  <span className={record.cell.isError ? `${css.inlineResult} ${css.error}` : css.inlineResult}>
-                                    <span className={css.arrow}>→</span>
-                                    <span className={resultText === t('record.noOutput')
-                                      ? `${css.inlineResultText} ${css.noOutputText}`
-                                      : css.inlineResultText}
-                                    >
-                                      {resultText}
+                              </div>
+                            )
+                          : (
+                            <div className={css.contentLine}>
+                              {record.collapsedSummary !== undefined
+                                ? (
+                                  <span className={css.collapsedTurnContent} title={record.collapsedSummary}>
+                                    <span className={css.collapsedTurnEllipsis}>…</span>
+                                    <span className={css.collapsedTurnText}>{record.collapsedSummary}</span>
+                                  </span>
+                                )
+                                : (
+                                  <span
+                                    className={resultText === undefined ? css.contentText : css.resultPreview}
+                                    title={resultText === undefined
+                                      ? listDisplayText
+                                      : `${listDisplayText} → ${resultText}`}
+                                  >
+                                    <span className={resultText === undefined ? undefined : css.resultRequest}>
+                                      <RecordListText
+                                        displayText={displayText}
+                                        toolCallOnly={toolCallOnly}
+                                        toolCallText={toolCallText}
+                                        t={t}
+                                      />
                                     </span>
+                                    {resultText !== undefined && (
+                                      <span className={record.cell.isError ? `${css.inlineResult} ${css.error}` : css.inlineResult}>
+                                        <span className={css.arrow}>→</span>
+                                        <span className={resultText === t('record.noOutput')
+                                          ? `${css.inlineResultText} ${css.noOutputText}`
+                                          : css.inlineResultText}
+                                        >
+                                          {resultText}
+                                        </span>
+                                      </span>
+                                    )}
                                   </span>
                                 )}
-                              </span>
-                            )}
+                              {contextMeasure !== undefined && (
+                                <span className={css.rowMeasure} title={contextMeasure.exact} aria-hidden="true">
+                                  {contextMeasure.compact}
+                                </span>
+                              )}
+                              {requestMeasure !== undefined && (
+                                <span className={css.rowMeasure} title={requestMeasure.exact} aria-hidden="true">
+                                  {requestMeasure.compact}
+                                </span>
+                              )}
+                            </div>
+                          )}
                       </td>
                     </tr>
                   )
@@ -3287,7 +3386,12 @@ export function TrajectoryTable({
                     </OverviewSection>
                   )}
                   <OverviewSection label={t('tab.usage')} onOpen={() => { activateTab('usage') }}>
-                    <UsageRows usage={selectedRequestUsage} t={t} />
+                    <UsageRows
+                      usage={selectedRequestUsage}
+                      annotateInput
+                      attemptTotal={selectedRequestInfo.usageCombinedAttempts === true}
+                      t={t}
+                    />
                   </OverviewSection>
                   <OverviewSection label={t('tab.timing')} onOpen={() => { activateTab('timing') }}>
                     <RequestTiming
@@ -3313,6 +3417,7 @@ export function TrajectoryTable({
               <RequestUsagePanel
                 usage={selectedRequestUsage}
                 cumulative={selectedRequestCumulativeUsage}
+                attemptTotal={selectedRequestInfo.usageCombinedAttempts === true}
                 t={t}
               />
             )}
@@ -3484,6 +3589,21 @@ export function TrajectoryTable({
                     <div>
                       <dt>{t('timing.duration')}</dt>
                       <dd>{formatElapsedSeconds(selected.cell.timeSeconds, t)}</dd>
+                    </div>
+                  )}
+                  {selected.cell.kind === 'context' && selected.cell.contextTextBytes !== undefined && (
+                    <div>
+                      <dt>{t('measure.contextLabel')}</dt>
+                      <dd>
+                        {[
+                          t('measure.contextExact', {
+                            bytes: formatGroupedInteger(selected.cell.contextTextBytes),
+                          }),
+                          ...(selected.cell.contextTextPartial === true
+                            ? [t('measure.contextTextOnly')]
+                            : []),
+                        ].join(' · ')}
+                      </dd>
                     </div>
                   )}
                 </dl>

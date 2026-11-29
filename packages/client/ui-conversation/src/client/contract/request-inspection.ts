@@ -151,6 +151,12 @@ interface AssistantRequestView extends RequestViewBase {
   prompt?: ConversationPromptSnapshot
   /** Prompt change logged while preparing this request. */
   promptChange?: RequestPromptChange
+  /**
+   * True when `usage` sums provider reports kept across retries.
+   * Absent when usage is one attempt or missing. A later settled message
+   * replaces that sum with the message usage and clears this flag.
+   */
+  usageCombinedAttempts?: boolean
   /** Retry ordinal scheduled after a failed ordinary request. */
   retry?: number
   maxRetries?: number

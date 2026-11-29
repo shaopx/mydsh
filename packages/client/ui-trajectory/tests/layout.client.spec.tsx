@@ -16,6 +16,9 @@ import {
   appendTrajectoryPartialLayout as appendTrajectoryPartialLayoutWithLocale,
   deriveTrajectoryLayout as deriveTrajectoryLayoutWithLocale,
 } from '../src/client/layout.ts'
+import {
+  formatCompactTokenCount, formatDecimalByteSize, reportedInputTokens,
+} from '../src/client/trajectory-record.ts'
 import { t, tZh } from './locale.client.ts'
 
 const deriveTrajectoryLayout = (
@@ -815,5 +818,72 @@ describe('durable file attachments', () => {
       { type: 'file', attachment },
       { type: 'image', attachment: image },
     ])
+  })
+})
+
+describe('context text size', () => {
+  const contextNode = (
+    seq: number,
+    time: number,
+    content: Extract<ConversationNode, { kind: 'context' }>['content'],
+  ): ConversationNode => ({
+    kind: 'context', seq, time, content, source: null,
+    producer: { role: 'inject', label: null }, form: null,
+  })
+  const cellsOf = (nodes: LegacyConversationSlice['nodes']) =>
+    deriveTrajectoryLayout({ nodes, partial: null, runningCalls: [] })
+      .flatMap(turn => turn.groups.flatMap(group => group.cells))
+
+  it('sums each text block without inserting a separator', () => {
+    const cells = cellsOf([
+      contextNode(1, 1_000, [{ type: 'text', text: '中' }, { type: 'text', text: '🙂' }]),
+    ])
+    expect(cells[0]).toMatchObject({ kind: 'context', contextTextBytes: 7 })
+    expect(cells[0]?.contextTextPartial).toBeUndefined()
+    expect(new TextEncoder().encode('中🙂').length).toBe(7)
+  })
+
+  it('counts an empty text block as zero and skips a row with no text', () => {
+    const cells = cellsOf([
+      contextNode(1, 1_000, [{ type: 'text', text: '' }]),
+      contextNode(2, 1_100, [{ type: 'reasoning', text: 'only reasoning' }]),
+      contextNode(3, 1_200, [{ type: 'tool-addition', toolName: 'search' }]),
+    ])
+    expect(cells[0]).toMatchObject({ contextTextBytes: 0 })
+    expect(cells[0]?.contextTextPartial).toBeUndefined()
+    expect(cells[1]?.contextTextBytes).toBeUndefined()
+    expect(cells[2]?.contextTextBytes).toBeUndefined()
+  })
+
+  it('counts only text in a mixed row and keeps each context row separate from user text', () => {
+    const mixed = 'a\n中 English'
+    const long = '中'.repeat(3_000)
+    const cells = cellsOf([
+      { kind: 'user', seq: 1, time: 1_000, source: null, content: [{ type: 'text', text: '中🙂' }] },
+      contextNode(2, 1_100, [{ type: 'text', text: mixed }, { type: 'reasoning', text: 'hidden' }]),
+      contextNode(3, 1_200, [{ type: 'text', text: long }]),
+    ])
+    expect(cells[0]).toMatchObject({ kind: 'user' })
+    expect(cells[0]?.contextTextBytes).toBeUndefined()
+    expect(cells[1]).toMatchObject({
+      contextTextBytes: new TextEncoder().encode(mixed).length,
+      contextTextPartial: true,
+    })
+    expect(cells[2]).toMatchObject({ contextTextBytes: 9_000 })
+    expect(cells[2]?.previewMarkdown).toBe(long)
+    expect(cells[1]?.contextTextBytes).not.toBe(cells[2]?.contextTextBytes)
+  })
+
+  it('formats decimal sizes and disjoint input tokens', () => {
+    expect(formatDecimalByteSize(0)).toEqual({ amount: '0', unit: 'B' })
+    expect(formatDecimalByteSize(950)).toEqual({ amount: '950', unit: 'B' })
+    expect(formatDecimalByteSize(12_100)).toEqual({ amount: '12.1', unit: 'KB' })
+    expect(formatDecimalByteSize(999_950)).toEqual({ amount: '1.0', unit: 'MB' })
+    expect(formatCompactTokenCount(0)).toBe('0')
+    expect(formatCompactTokenCount(125)).toBe('125')
+    expect(formatCompactTokenCount(12_100)).toBe('12.1k')
+    expect(reportedInputTokens({ input: 100, cacheRead: 20, cacheWrite: 5 })).toBe(125)
+    expect(reportedInputTokens({})).toBeUndefined()
+    expect(reportedInputTokens({ input: 0, cacheRead: 0, cacheWrite: 0 })).toBe(0)
   })
 })

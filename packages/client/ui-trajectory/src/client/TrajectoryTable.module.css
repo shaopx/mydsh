@@ -468,6 +468,47 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.contentLine {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+
+.contentLine > .contentText,
+.contentLine > .resultPreview,
+.contentLine > .collapsedTurnContent {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rowMeasure {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.table tbody tr[data-request-only='true'] .content {
+  overflow: visible;
+}
+
+.requestOnlyLine {
+  position: relative;
+  height: 0;
+}
+
+.requestOnlyMeasure {
+  position: absolute;
+  top: -8px;
+  right: 0;
+  z-index: 5;
+  height: 16px;
+  line-height: 16px;
+  pointer-events: none;
+}
+
 .kindTag {
   display: inline-flex;
   flex: none;

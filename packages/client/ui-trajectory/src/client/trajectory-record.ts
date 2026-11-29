@@ -102,6 +102,16 @@ export interface TrajectoryCellProps extends HTMLAttributes<HTMLDivElement> {
   output?: number
   /** Message-only reasoning token count. */
   think?: number
+  /**
+   * UTF-8 byte length of this context row's text blocks.
+   * Absent when the row has no text block, including tool-only notices.
+   */
+  contextTextBytes?: number
+  /**
+   * True when `contextTextBytes` counts text blocks only and the row also
+   * contains non-text blocks. Absent for text-only rows.
+   */
+  contextTextPartial?: boolean
   /** Whether the legacy standalone cell renders its selection treatment. */
   selected?: boolean
 }
@@ -146,4 +156,109 @@ export function formatElapsedSeconds(
   t: TrajectoryTranslate,
 ): string {
   return formatDurationMillis(seconds === null ? null : seconds * 1000, t)
+}
+
+/** Disjoint provider buckets that make up one request's reported input. */
+export interface ReportedInputUsage {
+  /** Uncached prompt tokens. Independent of the cache buckets. */
+  input?: number
+  /** Tokens served from a provider cache. */
+  cacheRead?: number
+  /** Tokens written into a provider cache. */
+  cacheWrite?: number
+}
+
+/**
+ * Sum one request's reported input.
+ * The buckets are disjoint: `input` is uncached prompt tokens, so cache
+ * read and cache write are added only when the provider reported them apart
+ * from that count. A missing bucket is absent, not zero.
+ * @param usage - Normalized usage for this request.
+ * @returns The total, `0` when every present bucket is zero, or `undefined`
+ *   when the server reported none of the three buckets.
+ */
+export function reportedInputTokens(usage: ReportedInputUsage): number | undefined {
+  if (
+    usage.input === undefined
+    && usage.cacheRead === undefined
+    && usage.cacheWrite === undefined
+  ) return undefined
+  return (usage.input ?? 0) + (usage.cacheRead ?? 0) + (usage.cacheWrite ?? 0)
+}
+
+/**
+ * Group an integer with thousands separators.
+ * @param value - Finite integer count.
+ * @returns The signed decimal text, such as `12,100`.
+ */
+export function formatGroupedInteger(value: number): string {
+  const negative = value < 0
+  const digits = String(Math.abs(Math.trunc(value)))
+  const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return negative ? `-${grouped}` : grouped
+}
+
+interface CompactTier {
+  scale: number
+  suffix: string
+  integer: boolean
+}
+
+function compactDecimal(value: number, tiers: readonly CompactTier[]): { amount: string; suffix: string } {
+  const negative = value < 0
+  const abs = Math.abs(value)
+  const first = tiers[0]
+  if (first === undefined) return { amount: negative ? '-0' : '0', suffix: '' }
+  let chosen = first
+  for (const tier of tiers) {
+    if (abs >= tier.scale) chosen = tier
+  }
+  const render = (tier: CompactTier): string => {
+    const scaled = abs / tier.scale
+    return tier.integer ? String(Math.round(scaled)) : (Math.round(scaled * 10) / 10).toFixed(1)
+  }
+  let amount = render(chosen)
+  let next = tiers[tiers.indexOf(chosen) + 1]
+  while (!chosen.integer && next !== undefined && Number(amount) >= next.scale / chosen.scale) {
+    chosen = next
+    amount = render(chosen)
+    next = tiers[tiers.indexOf(chosen) + 1]
+  }
+  return { amount: negative ? `-${amount}` : amount, suffix: chosen.suffix }
+}
+
+const BYTE_TIERS: readonly CompactTier[] = [
+  { scale: 1, suffix: 'B', integer: true },
+  { scale: 1_000, suffix: 'KB', integer: false },
+  { scale: 1_000_000, suffix: 'MB', integer: false },
+]
+
+const TOKEN_TIERS: readonly CompactTier[] = [
+  { scale: 1, suffix: '', integer: true },
+  { scale: 1_000, suffix: 'k', integer: false },
+  { scale: 1_000_000, suffix: 'm', integer: false },
+  { scale: 1_000_000_000, suffix: 'b', integer: false },
+]
+
+/**
+ * Format a byte count in decimal B, KB, or MB.
+ * Values below 1000 stay integer bytes. Larger values use one decimal place.
+ * @param bytes - UTF-8 byte count.
+ * @returns The numeric text and its unit suffix.
+ */
+export function formatDecimalByteSize(bytes: number): { amount: string; unit: 'B' | 'KB' | 'MB' } {
+  const compact = compactDecimal(bytes, BYTE_TIERS)
+  const unit = compact.suffix === 'KB' || compact.suffix === 'MB' ? compact.suffix : 'B'
+  return { amount: compact.amount, unit }
+}
+
+/**
+ * Format a token count for a ledger row.
+ * Values below 1000 stay integers. Larger values use one decimal `k`, `m`, or `b`.
+ * @param tokens - Reported token count.
+ * @returns Compact text without the `tok` unit, such as `12.1k`.
+ */
+export function formatCompactTokenCount(tokens: number): string {
+  const compact = compactDecimal(tokens, TOKEN_TIERS)
+  return `${compact.amount}${compact.suffix}`
 }

@@ -1633,6 +1633,173 @@ describe('TrajectoryTable', () => {
     expect(screen.getByRole('row', { name: /TOOL/ }).getAttribute('aria-selected')).toBe('false')
     expect(onInspectApplied).not.toHaveBeenCalled()
   })
+
+  it('shows each context row size and each request input without borrowing another step', () => {
+    const long = '中'.repeat(3_000)
+    const turns: readonly TrajectoryTurnModel[] = [
+      {
+        turn: 1,
+        groups: [{
+          title: 'Step 1',
+          cells: [
+            { index: 1, kind: 'user', text: '中🙂', timeSeconds: 0 },
+            {
+              index: 2, kind: 'context', text: '', previewMarkdown: '中🙂',
+              contextTextBytes: 7, timeSeconds: 0,
+            },
+            {
+              index: 3, kind: 'context', text: '', previewMarkdown: 'note',
+              contextTextBytes: 12_100, contextTextPartial: true, timeSeconds: 0,
+            },
+            {
+              index: 4, kind: 'context', text: long.slice(0, 20), previewMarkdown: long,
+              contextTextBytes: 9_000, timeSeconds: 0,
+            },
+            { index: 5, kind: 'message', text: 'answer', timeSeconds: 1, output: 9 },
+          ],
+        }],
+      },
+      {
+        turn: 2,
+        groups: [{
+          title: 'Step 1',
+          cells: [
+            { index: 6, kind: 'message', text: 'next', timeSeconds: 1 },
+          ],
+        }],
+      },
+    ]
+    const requestNumbers = [
+      {
+        turn: 1, step: 1, group: 'Step 1', number: 1,
+        usage: { input: 100, cacheRead: 20, cacheWrite: 5, output: 9 },
+      },
+      { turn: 2, step: 1, group: 'Step 1', number: 2, usage: { input: 8 } },
+    ]
+    const view = render(<TrajectoryTable turns={turns} requestNumbers={requestNumbers} {...FOLD_PROPS} />)
+    expect(screen.getByText('7 B')).toBeTruthy()
+    expect(screen.getByText('12.1 KB')).toBeTruthy()
+    expect(screen.getByText('9.0 KB')).toBeTruthy()
+    expect(screen.getByText('125 tok')).toBeTruthy()
+    expect(screen.getByText('8 tok')).toBeTruthy()
+    const user = screen.getByRole('row', { name: /USER, 中🙂/ })
+    expect(user.textContent?.includes('7 B')).toBe(false)
+    expect(user.getAttribute('aria-description')).toBeNull()
+    const mixed = screen.getByRole('row', { name: /CONTEXT, note/ })
+    expect(mixed.getAttribute('aria-description')).toBe('Body 12,100 bytes (UTF-8) · Text only')
+    expect(screen.getByRole('button', { name: 'Request #1' }).getAttribute('aria-description'))
+      .toBe('Input · 125 tok · Reported by the server')
+
+    view.rerender(
+      <TrajectoryTable
+        turns={turns}
+        requestNumbers={requestNumbers}
+        searchMatchIndexes={new Set([3])}
+        {...FOLD_PROPS}
+      />,
+    )
+    expect(screen.getByText('12.1 KB')).toBeTruthy()
+    expect(screen.queryByText('7 B')).toBeNull()
+    expect(screen.queryByText('125 tok')).toBeNull()
+
+    view.rerender(<TrajectoryTable turns={turns} requestNumbers={requestNumbers} {...FOLD_PROPS} />)
+    expect(screen.getByText('7 B')).toBeTruthy()
+    expect(screen.getByText('9.0 KB')).toBeTruthy()
+
+    view.rerender(
+      <TrajectoryTable
+        turns={turns}
+        requestNumbers={requestNumbers}
+        {...FOLD_PROPS}
+        collapsedTurns={new Set([1])}
+      />,
+    )
+    view.rerender(<TrajectoryTable turns={turns} requestNumbers={requestNumbers} {...FOLD_PROPS} />)
+    expect(screen.getByText('7 B')).toBeTruthy()
+    expect(screen.getByText('12.1 KB')).toBeTruthy()
+    expect(screen.getByText('125 tok')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Request #1' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Usage' }))
+    expect(screen.getByText('125 tok · Reported by the server')).toBeTruthy()
+    expect(screen.getAllByText('20 tok')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('row', { name: /CONTEXT, note/ }))
+    expect(screen.getByText('Body 12,100 bytes (UTF-8) · Text only')).toBeTruthy()
+  })
+
+  it('keeps missing, zero, output-only, retry, and compaction input distinct', () => {
+    const turns: readonly TrajectoryTurnModel[] = [
+      {
+        turn: 1,
+        groups: [{
+          title: 'Step 1',
+          cells: [{ index: 1, kind: 'message', text: 'only output', timeSeconds: 1, output: 4 }],
+        }],
+      },
+      {
+        turn: 2,
+        groups: [{
+          title: 'Step 1',
+          cells: [{ index: 2, kind: 'message', text: 'zero', requestOnly: true, timeSeconds: 0 }],
+        }],
+      },
+      {
+        turn: 3,
+        groups: [{
+          title: 'Step 1',
+          cells: [{ index: 3, kind: 'message', text: 'failed', timeSeconds: 1, isError: true }],
+        }],
+      },
+      {
+        turn: 4,
+        groups: [{
+          title: 'Step 1',
+          cells: [{ index: 4, kind: 'message', text: 'retried', timeSeconds: 1 }],
+        }],
+      },
+      {
+        turn: null,
+        groups: [{
+          title: 'Compaction 9',
+          cells: [{ index: 5, kind: 'compacted', text: 'summary', timeSeconds: 1 }],
+        }],
+      },
+    ]
+    render(<TrajectoryTable turns={turns} requestNumbers={[
+      { turn: 1, step: 1, group: 'Step 1', number: 1, usage: { output: 4 } },
+      { turn: 2, step: 1, group: 'Step 1', number: 2, usage: { input: 0 } },
+      { turn: 3, step: 1, group: 'Step 1', number: 3 },
+      {
+        turn: 4, step: 1, group: 'Step 1', number: 4,
+        usage: { input: 12_100 }, usageCombinedAttempts: true,
+      },
+      {
+        turn: null, step: 0, seq: 9, group: 'Compaction 9', number: 5,
+        purpose: 'compaction', usage: { input: 50 },
+      },
+    ]} {...FOLD_PROPS} />)
+
+    expect(screen.queryByText('4 tok')).toBeNull()
+    expect(screen.getByText('0 tok')).toBeTruthy()
+    expect(screen.getByText('12.1k tok · Attempt total')).toBeTruthy()
+    expect(screen.getByText('50 tok')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Request #1' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Usage' }))
+    expect(screen.getByText('Not reported')).toBeTruthy()
+    expect(screen.getAllByText('4 tok')).toHaveLength(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Request #3' }))
+    expect(screen.getByText('Usage not reported')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Request #4' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Usage' }))
+    expect(screen.getByText('12,100 tok · Attempt total · Reported by the server')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Request #5 · Compaction' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'Usage' }))
+    expect(screen.getByText('50 tok · Reported by the server')).toBeTruthy()
+  })
 })
 
 it('preserves seconds and token units in translated metric labels', () => {

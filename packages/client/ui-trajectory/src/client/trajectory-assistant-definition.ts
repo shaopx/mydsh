@@ -45,6 +45,10 @@ interface AssistantState {
   readonly firstTokenTime: number | undefined
   readonly final: ConversationMatch | undefined
   readonly usage: UsageValue | undefined
+  /** Prior usage was kept when a retry started, so a later usage report is a sum. */
+  readonly usageBeforeRetry: boolean
+  /** `usage` adds reports from more than one attempt. */
+  readonly usageCombinedAttempts: boolean
   readonly retry: RetryValue | undefined
   readonly stepEnd: ConversationMatch | undefined
 }
@@ -69,6 +73,8 @@ function initialState(
     firstTokenTime: undefined,
     final: undefined,
     usage: undefined,
+    usageBeforeRetry: false,
+    usageCombinedAttempts: false,
     retry: undefined,
     stepEnd: undefined,
   }
@@ -120,7 +126,13 @@ function updateChunk(
   time: number,
 ): AssistantState {
   if (chunk.type === 'usage') {
-    return { ...state, usage: addUsage(state.usage, chunk.usage) }
+    const usageCombinedAttempts = state.usageCombinedAttempts
+      || (state.usageBeforeRetry && state.usage !== undefined)
+    return {
+      ...state,
+      usage: addUsage(state.usage, chunk.usage),
+      usageCombinedAttempts,
+    }
   }
   const blocks = [...state.blocks]
   let changedIndex = -1
@@ -213,6 +225,8 @@ function settleMessage(
     visibleBlocks: countVisibleBlocks(blocks),
     final: match,
     usage: event.data.usage,
+    usageBeforeRetry: false,
+    usageCombinedAttempts: false,
   }
 }
 
@@ -324,6 +338,7 @@ function assistantRequest(
         ...(node.providerMetadata === undefined ? {} : { providerMetadata: node.providerMetadata }),
       }),
     ...(state.usage === undefined ? {} : { usage: state.usage }),
+    ...(state.usageCombinedAttempts ? { usageCombinedAttempts: true } : {}),
   }
 }
 
@@ -376,6 +391,8 @@ const trajectoryAssistantDefinition: ConversationNodeDefinition<AssistantState> 
       ),
       firstTokenTime: context.state.firstTokenTime,
       usage: context.state.usage,
+      usageBeforeRetry: context.state.usage !== undefined,
+      usageCombinedAttempts: context.state.usageCombinedAttempts,
       retry: {
         message: failure.message,
         ...(failure.code === undefined ? {} : { code: failure.code }),

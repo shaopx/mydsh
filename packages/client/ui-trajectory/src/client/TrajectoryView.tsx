@@ -279,6 +279,7 @@ export function TrajectoryView({
           ...(model === undefined ? {} : { model }),
           ...(requestConfig === undefined ? {} : { requestConfig }),
           ...(usage === undefined ? {} : { usage }),
+          ...(request?.usageCombinedAttempts === true ? { usageCombinedAttempts: true } : {}),
           ...(cumulativeUsage === undefined ? {} : { cumulativeUsage }),
         })
         continue

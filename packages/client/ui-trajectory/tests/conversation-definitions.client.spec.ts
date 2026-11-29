@@ -4,7 +4,7 @@ import type {
   SessionEventLikeEntry, SessionLiveEventEntry,
 } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
-  ConversationNodeDefinition, ConversationViewDefinition,
+  ConversationNodeDefinition, ConversationViewDefinition, RequestView,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { ConversationNodeAssembler, inspectRequestPrompt } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
@@ -154,6 +154,10 @@ function snapshot(value: ConversationNodeAssembler): TrajectorySnapshot {
   const current = value.get('trajectory')
   if (current === undefined) throw new Error('trajectory view was not registered')
   return current
+}
+
+function combinedAttempts(request: RequestView | undefined): boolean | undefined {
+  return request?.purpose === 'assistant' ? request.usageCombinedAttempts : undefined
 }
 
 function assistantMessage(id: string, text: string) {
@@ -483,6 +487,47 @@ describe('Trajectory conversation Definitions', () => {
       retryDelayMs: 25,
       usage: { inputTokens: 10, outputTokens: 3 },
     }])
+    expect(combinedAttempts(settled.requests[0])).toBeUndefined()
+  })
+
+  it('sums usage kept across retries and replaces it with the settled message', () => {
+    const value = assembler([
+      at(1, 'turn/start', { turn: 1 }),
+      at(2, 'step/start', { turn: 1, step: 1 }),
+      at(3, 'assistant/live-chunk', {
+        turn: 1, step: 1,
+        chunk: {
+          type: 'usage',
+          usage: { inputTokens: 100, outputTokens: 1, cacheReadTokens: 20, cacheWriteTokens: 5 },
+        },
+      }),
+      at(4, 'llm/retry', {
+        retryId: 'retry-1', turn: 1, step: 1, provider: 'test', mode: 'normal',
+        policyKey: 'test-normal', retry: 1, maxRetries: 2, delayMs: 25,
+        failure: { code: 'TRANSPORT', message: 'temporary failure' },
+      }),
+    ])
+    expect(combinedAttempts(snapshot(value).requests[0])).toBeUndefined()
+    value.append(at(5, 'assistant/live-chunk', {
+      turn: 1, step: 1,
+      chunk: { type: 'usage', usage: { inputTokens: 7, outputTokens: 1 } },
+    }))
+    value.flush()
+    expect(snapshot(value).requests[0]).toMatchObject({
+      usage: { inputTokens: 107, outputTokens: 2, cacheReadTokens: 20, cacheWriteTokens: 5 },
+      usageCombinedAttempts: true,
+    })
+    value.append(at(6, 'assistant/message', {
+      turn: 1, step: 1,
+      message: assistantMessage('settled', 'done'),
+      usage: { inputTokens: 4, outputTokens: 2 },
+    }))
+    value.flush()
+    expect(snapshot(value).requests[0]).toMatchObject({
+      status: 'complete',
+      usage: { inputTokens: 4, outputTokens: 2 },
+    })
+    expect(combinedAttempts(snapshot(value).requests[0])).toBeUndefined()
   })
 
   it('uses live Assistant deltas without replaying settled embedded streams', () => {

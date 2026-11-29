@@ -111,6 +111,41 @@ function layoutEntryOrder(entry: OrderedLayoutEntry): number {
     : entry.seq
 }
 
+const contextTextEncoder = new TextEncoder()
+
+/**
+ * UTF-8 size of a context row's text blocks.
+ * Blocks are encoded separately and not joined, so no extra newline is counted.
+ * @param content - Original message blocks in source order.
+ * @returns Byte total and whether non-text blocks were skipped, or `undefined`
+ *   when the row has no text block.
+ */
+function measureContextText(
+  content: readonly { type: string; text?: string }[],
+): { bytes: number; partial: boolean } | undefined {
+  let bytes = 0
+  let textBlocks = 0
+  for (const block of content) {
+    if (block.type !== 'text' || typeof block.text !== 'string') continue
+    textBlocks += 1
+    bytes += contextTextEncoder.encode(block.text).length
+  }
+  if (textBlocks === 0) return undefined
+  return { bytes, partial: textBlocks < content.length }
+}
+
+function contextSizeProps(
+  node: InputNode,
+): Pick<TrajectoryCellProps, 'contextTextBytes' | 'contextTextPartial'> {
+  if (node.kind !== 'context') return {}
+  const measured = measureContextText(node.content)
+  if (measured === undefined) return {}
+  return {
+    contextTextBytes: measured.bytes,
+    ...(measured.partial ? { contextTextPartial: true } : {}),
+  }
+}
+
 function inputCellDetail(node: InputNode, t: TrajectoryTranslate): Pick<
   TrajectoryCellProps,
   | 'text'
@@ -121,7 +156,10 @@ function inputCellDetail(node: InputNode, t: TrajectoryTranslate): Pick<
   | 'sourceBlocks'
   | 'timeSeconds'
   | 'startedAt'
+  | 'contextTextBytes'
+  | 'contextTextPartial'
 > {
+  const contextSize = contextSizeProps(node)
   if (node.kind === 'context' && node.content.length > 0
     && node.content.every(block => block.type === 'tool-addition' || block.type === 'tool-removal')) {
     const added = node.content.flatMap(block => block.type === 'tool-addition' ? [block.toolName] : [])
@@ -132,6 +170,7 @@ function inputCellDetail(node: InputNode, t: TrajectoryTranslate): Pick<
       : added.length > 0 ? t('layout.toolsAddedCount', { count: added.length })
         : t('layout.toolsRemovedCount', { count: removed.length })
     return {
+      ...contextSize,
       text: single !== undefined
         ? t(single.type === 'tool-addition' ? 'layout.toolAdded' : 'layout.toolRemoved', { name: single.toolName })
         : `${t('layout.toolUpdateNotice')} · ${summary}`,
@@ -156,6 +195,7 @@ function inputCellDetail(node: InputNode, t: TrajectoryTranslate): Pick<
     files > 0 ? t('layout.fileAttachments', { count: files }) : undefined,
   ].filter((value): value is string => value !== undefined).join(' · ')
   return {
+    ...contextSize,
     text: attachmentSummary,
     ...(previewMarkdown === undefined ? {} : { previewMarkdown }),
     sourceSeq: node.seq,
