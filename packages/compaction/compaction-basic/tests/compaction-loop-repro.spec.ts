@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { toolPairingBalancedAfter, toolPairingBalancedBefore } from '@deepseek-ai/dsh-compaction'
 import { createUserMessage, createSystemMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, resolveRetryPolicy , createMessage } from '@deepseek-ai/dsh-llm'
@@ -206,6 +206,29 @@ function overflowHistorySeed(): readonly SessionEvent[] {
 }
 
 describe('CBR-001: a real-loop checkpoint is a valid boundary on both sides', () => {
+  it('ends the turn after consecutive ineffective summaries and accepts a new turn', async () => {
+    const { ctx, compact } = await harness(8)
+    try {
+      const owner = await ctx.agentLoop.create(brandString<SessionId>('stalled-summaries'), { provider: 'mock', model: 'mock' })
+      const summarize = vi.spyOn(compact, 'summarize').mockResolvedValue({
+        summary: [{ type: 'text', text: 'verbose '.repeat(500) }], provider: 'mock', model: 'mock',
+      })
+      const ask = () => { owner.followup(createUserMessage({ content: [{ type: 'text', text: 'do tool work' }], source: { kind: 'user' } })) }
+      ask()
+      await waitForIdle(ctx, owner)
+      expect(summarize).toHaveBeenCalledTimes(2)
+      expect(owner.session.snapshotEvents().at(-1)).toMatchObject({
+        type: 'turn/end', data: { reason: { kind: 'error', error: { code: 'COMPACTION_NO_PROGRESS' } } },
+      })
+      summarize.mockRestore()
+      ask()
+      await waitForIdle(ctx, owner)
+      expect(owner.session.snapshotEvents().at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('uses the recorded model selection for post-step pressure', async () => {
     const { ctx } = await harness(8)
     try {

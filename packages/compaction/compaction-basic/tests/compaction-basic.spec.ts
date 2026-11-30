@@ -1288,6 +1288,20 @@ describe('compaction region transaction', () => {
     expect(session.snapshotEvents().some(event => event.type === 'compaction/summary')).toBe(false)
   })
 
+  it('stops summary recovery when the hook leaves its replay input unchanged', async () => {
+    const ctx = createContext()
+    const compact = new TestCompactionEngine(ctx, { auto: false })
+    const recovery = vi.fn().mockReturnValueOnce(true).mockReturnValue(false)
+    ctx.on('compaction/summary-error', recovery)
+    compact.error = new Error('summary failed')
+    const session = conversation(2)
+    const nodes = session.surface.nodes
+    await expect(compact.compactRegion(nodes[0]!, nodes[2]!, agent(session, MODEL)))
+      .rejects.toMatchObject({ code: 'COMPACTION_NO_PROGRESS' })
+    expect(compact.calls).toHaveLength(1)
+    expect(recovery).toHaveBeenCalledTimes(1)
+  })
+
   it('rejects a non-shrinking framed summary under the conversation meter', async () => {
     const compact = service()
     compact.summary = Array.from({ length: 100 }, (_, index) => ({
@@ -2079,7 +2093,7 @@ describe('automatic listener and loader composition', () => {
     expect(small.snapshotEvents().at(-1)).toMatchObject({
       type: 'compaction/decision', ignorable: true,
       data: { turn: 1, step: 1, trigger: 'pressure', reason: 'below-threshold',
-        facts: { thresholdRatio: 0.5, estimatedTokens: expect.any(Number) } },
+        facts: { thresholdRatio: 0.5, estimatedTokens: ctx.tokenMeter.measure(small).totalTokens } },
     })
     expect(pressured.snapshotEvents().filter(event => event.type === 'compaction/decision')
       .map(event => event.data.reason)).toEqual(expect.arrayContaining(['threshold-reached', 'summary-requested', 'summary-completed']))
@@ -2279,7 +2293,7 @@ describe('automatic listener and loader composition', () => {
     expect(session.snapshotEvents().filter(event => event.type === 'tool/result')).toHaveLength(2)
     expect(session.snapshotEvents().findLast(event => event.type === 'compaction/end')?.data)
       .toMatchObject({ error: 'summary unavailable after prune' })
-    expect(warnings).toContainEqual(expect.stringContaining('retrying from the replacement surface'))
+    expect(warnings).toContainEqual(expect.stringContaining('summary unavailable after prune'))
   })
 
   it('lets cancellation win when summary throws after a durable prune', async () => {
@@ -2323,6 +2337,20 @@ describe('automatic listener and loader composition', () => {
     expect(currentResult).toBeDefined()
     expect(toolPairingBalancedBefore(session, currentAssistant!)).toBe(true)
     expect(toolPairingBalancedAfter(session, currentResult!)).toBe(true)
+  })
+
+  it('preserves the overflow when a committed replacement leaves estimated input unchanged', async () => {
+    const ctx = createContext()
+    void new TestCompactionEngine(ctx)
+    const session = conversation(3)
+    const measure = ctx.tokenMeter.measure.bind(ctx.tokenMeter)
+    const before = measure(session).totalTokens
+    vi.spyOn(ctx.tokenMeter, 'measure').mockImplementation((...args) => ({ ...measure(...args), totalTokens: before }))
+    expect(await recover(ctx, agent(session, MODEL), overflow())).toBe(false)
+    expect(session.surface.replaceGeneration).toBe(1)
+    expect(session.snapshotEvents().at(-1)).toMatchObject({
+      type: 'compaction/decision', data: { reason: 'no-retry', facts: { beforeTokens: before, afterTokens: before } },
+    })
   })
 
   it('does not retry when a backend reports success without replacing the surface', async () => {
@@ -2378,7 +2406,7 @@ describe('automatic listener and loader composition', () => {
       message: 'original provider overflow',
       code: CONTEXT_WINDOW_EXCEEDED_CODE,
     })
-    expect(warnings).toContainEqual(expect.stringContaining('preserving the original request error'))
+    expect(warnings).toContainEqual(expect.stringContaining('summary unavailable'))
   })
 
   it('delegates once when overflow recovery throws a non-Error value', async () => {

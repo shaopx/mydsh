@@ -145,6 +145,7 @@ export class BasicCompactionEngine extends CompactionEngine {
   readonly config: ResolvedConfig
 
   private readonly warnedPressureConfigTargets = new Set<string>()
+  private readonly failedPressureTurn = new WeakMap<Session, number>()
   private readonly overflowRetries = new WeakMap<Agent, number>()
   private readonly overflowAgents = new WeakMap<Session, Agent>()
   /** Registered at construction; `summarize()` awaits it, so no read precedes readiness. */
@@ -187,16 +188,33 @@ export class BasicCompactionEngine extends CompactionEngine {
     ): Promise<PreStepDecision> => {
       const report = decisionReporter(agent, turn, step, 'pressure')
       if (!signal.aborted) {
+        const check: { attemptedAt?: number; madeProgress: boolean } = { madeProgress: false }
         try {
-          const result = await this.compactIfNeeded(agent, 'pressure', signal, report)
+          const result = await this.compactIfNeeded(agent, 'pressure', signal, (reason, facts) => {
+            if (reason === 'summary-requested' && typeof facts?.estimatedTokens === 'number') check.attemptedAt = facts.estimatedTokens
+            if (reason === 'summary-completed' && check.attemptedAt !== undefined && typeof facts?.estimatedTokens === 'number') {
+              if (facts.estimatedTokens < check.attemptedAt) check.madeProgress = true
+            }
+            report(reason, facts)
+          })
+          this.failedPressureTurn.delete(agent.session)
           if (result !== null) logResult(result, 'step pressure')
         } catch (error: unknown) {
-          report('check-failed', { error: error instanceof Error ? error.message : String(error) })
+          signal.throwIfAborted()
+          const message = error instanceof Error ? error.message : String(error)
+          const stalledAt = check.madeProgress ? undefined : check.attemptedAt
+          if (stalledAt !== undefined && this.failedPressureTurn.get(agent.session) === turn) {
+            const stopped = `Compaction stopped after consecutive failed checks in this turn: ${message}`
+            report('check-failed', { error: stopped, stopped: true, estimatedTokens: stalledAt })
+            throw new LlmError(stopped, 'COMPACTION_NO_PROGRESS', { cause: error })
+          }
+          report('check-failed', { error: message })
+          if (stalledAt !== undefined) this.failedPressureTurn.set(agent.session, turn)
+          else this.failedPressureTurn.delete(agent.session)
           if (error instanceof TargetPressureConfigError) {
             if (this.warnedPressureConfigTargets.has(error.targetKey)) return next()
             this.warnedPressureConfigTargets.add(error.targetKey)
           }
-          const message = error instanceof Error ? error.message : String(error)
           ctx.logger.warn(`step compaction failed: ${message}; continuing the turn`)
         }
       }
@@ -261,40 +279,29 @@ export class BasicCompactionEngine extends CompactionEngine {
       }
 
       const generation = agent.session.surface.replaceGeneration
+      const beforeTokens = this.ctx.tokenMeter.measure(agent.session).totalTokens
       let result: CompactionResult | null
       try {
         result = await this.compactIfNeeded(agent, 'context-overflow', signal, report)
       } catch (recoveryError: unknown) {
         const message = recoveryError instanceof Error ? recoveryError.message : String(recoveryError)
         report('recovery-failed', { error: message, surfaceChanged: agent.session.surface.replaceGeneration > generation })
-        // A model-free prune can land before later summary work fails. That
-        // durable reduction is sufficient retry proof; do not discard it just
-        // because the optional second phase threw. Cancellation still wins.
-        // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while recovery is awaited.
-        if (!signal.aborted && agent.session.surface.replaceGeneration > generation) {
-          ctx.logger.warn(
-            `context-overflow compaction failed after durable surface progress: ${message}; `
-            + 'retrying from the replacement surface',
-          )
-          report('retry', { retries: retries + 1, limit: policy.maxOverflowRetries })
-          this.overflowRetries.set(agent, retries + 1)
-          return { kind: 'retry' }
-        }
-        ctx.logger.warn(
-          // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while recovery is awaited.
-          `context-overflow compaction failed: ${message}; ${signal.aborted
-            ? 'cancellation prevents retry'
-            : 'preserving the original request error'}`,
-        )
+        ctx.logger.warn(`context-overflow compaction failed: ${message}`)
+        result = null
+      }
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- cancellation can occur during compaction.
+      if (signal.aborted) {
+        report('no-retry', { detail: 'cancelled' })
         return next()
       }
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while compaction is awaited.
-      if (signal.aborted
-        || agent.session.surface.replaceGeneration <= generation) {
-        report('no-retry', { detail: signal.aborted ? 'cancelled' : 'surface-unchanged' })
+      const afterTokens = this.ctx.tokenMeter.measure(agent.session).totalTokens
+      if (agent.session.surface.replaceGeneration <= generation || afterTokens >= beforeTokens) {
+        const detail = afterTokens >= beforeTokens
+          ? `context did not shrink (${beforeTokens} → ${afterTokens} estimated tokens)` : 'surface-unchanged'
+        report('no-retry', { detail, beforeTokens, afterTokens })
         return next()
       }
-      report('retry', { retries: retries + 1, limit: policy.maxOverflowRetries })
+      report('retry', { retries: retries + 1, limit: policy.maxOverflowRetries, beforeTokens, afterTokens })
       if (result !== null) logResult(result, 'context overflow recovery')
       this.overflowRetries.set(agent, retries + 1)
       return { kind: 'retry' }
@@ -433,9 +440,13 @@ export class BasicCompactionEngine extends CompactionEngine {
         )
       }
       report?.('summary-requested', { attempt, start: range.start, end: range.end, estimatedTokens: measurement.totalTokens })
+      const beforeTokens = measurement.totalTokens
       result = await this.compactRegion(range.start, range.end, agent, signal)
       measurement = meter.measure(agent.session, header)
-      report?.('summary-completed', { attempt, estimatedTokens: measurement.totalTokens, thresholdTokens: spec.thresholdTokens })
+      report?.('summary-completed', { attempt, beforeTokens, estimatedTokens: measurement.totalTokens, thresholdTokens: spec.thresholdTokens })
+      if (measurement.totalTokens >= beforeTokens) {
+        throw new LlmError(`Compaction stopped: estimated input did not shrink (${beforeTokens} → ${measurement.totalTokens} tokens).`, 'COMPACTION_NO_PROGRESS')
+      }
       if (measurement.totalTokens < spec.thresholdTokens) return result
     }
 
