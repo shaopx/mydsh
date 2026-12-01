@@ -18,3 +18,11 @@
 [编码与校验实现](../../../scripts/analyst-records/protocol.mjs)与[解析快照](examples/parsed.json)可独立复核。未知正整数版本保留原文只读，语法错误、重复键、非法 id 和不一致的表身份均报错。有效 YAML 不代表拥有读取其他范围记录的权限。仓储层负责权限、目标根目录、文档间引用以及写入前的版本核对。
 
 从仓库根目录执行 `node --test scripts/analyst-records/protocol.test.mjs`。对照 [examples](examples/) 中七份文件可验证一次完整的任务、表、指标、专题、约定与证据关联。
+
+## 文件仓储
+
+[仓储接口](../../../scripts/analyst-records/repository.mjs)接收已确认的专用目录、用户、工作区和环境。仅在显式启用时打开。read、list 每次从 Markdown 重建索引，能识别手工移动的文件。put 的第二个参数是读取时的 SHA-256，首次创建传 null。后台更新只能指定需要更新的头部字段和带标记的生成段落。remove 先持久化范围内的删除标记；以后同 id 的投递返回 deleted。
+
+预期版本过时时，.state/drafts 保存带原始版本号的待审稿；.state/history 保存替换前的版本。普通编辑器不参与文件锁，最后一次检查和原子替换之间仍有极短的竞争窗口。请在用户独占管理的本地目录使用；不要把可被其他主体重新挂载或替换的目录作为根目录。删除的恢复版本和待审稿清理属于第 05 项桌面删除流程。
+
+运行 `node --import tsx/esm --test scripts/analyst-records/repository.test.mjs` 可验证文件移动、竞争写入、关闭范围、失效锁、外部编辑和故障恢复。只读文件系统和磁盘满使用写入层故障注入。
