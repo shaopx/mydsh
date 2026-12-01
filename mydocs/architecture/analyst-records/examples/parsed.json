@@ -1,0 +1,205 @@
+{
+  "task-7bd2": {
+    "readOnly": false,
+    "header": {
+      "version": 1,
+      "title": "核对渠道逾期率",
+      "scope": {
+        "user": "demo",
+        "workspace": "loan-risk",
+        "environment": "training"
+      },
+      "date": "2026-12-01",
+      "facts": [
+        {
+          "claim": "测试回执列出了 contract_id 和 channel_code。",
+          "state": "observed",
+          "evidence": [
+            "evidence-0042"
+          ],
+          "asOf": "2026-12-01",
+          "scope": {
+            "user": "demo",
+            "workspace": "loan-risk",
+            "environment": "training"
+          }
+        }
+      ],
+      "tags": [
+        "车贷",
+        "渠道",
+        "逾期"
+      ],
+      "kind": "task",
+      "id": "task-7bd2",
+      "status": "pending",
+      "tables": [
+        {
+          "id": "table-6d218ad3d58ecf947ad9f6cb9bb25be0",
+          "role": "识别放款渠道",
+          "columns": [
+            "contract_id",
+            "channel_code"
+          ]
+        }
+      ],
+      "metrics": [
+        "metric-27ac"
+      ]
+    },
+    "body": "## 问题\n月末各渠道的逾期合同占比是多少？\n\n## 操作与结果\n已识别渠道字段。重组合同是否应去重仍待业务确认。\n\n## 我的补充\n请与上月报表对账。\n"
+  },
+  "table-6d218ad3d58ecf947ad9f6cb9bb25be0": {
+    "readOnly": false,
+    "header": {
+      "version": 1,
+      "title": "合同主表",
+      "scope": {
+        "user": "demo",
+        "workspace": "loan-risk",
+        "environment": "training"
+      },
+      "date": "2026-12-01",
+      "facts": [
+        {
+          "claim": "测试回执列出了 contract_id 和 channel_code。",
+          "state": "observed",
+          "evidence": [
+            "evidence-0042"
+          ],
+          "asOf": "2026-12-01",
+          "scope": {
+            "user": "demo",
+            "workspace": "loan-risk",
+            "environment": "training"
+          }
+        }
+      ],
+      "kind": "table",
+      "id": "table-6d218ad3d58ecf947ad9f6cb9bb25be0",
+      "identity": {
+        "source": "training-warehouse",
+        "environment": "training",
+        "dialect": "postgres",
+        "namespace": [
+          {
+            "name": "dwd",
+            "quoted": false
+          }
+        ],
+        "table": {
+          "name": "loan_contract",
+          "quoted": false
+        }
+      },
+      "columns": [
+        {
+          "name": "channel_code",
+          "type": "varchar",
+          "meaning": null,
+          "state": "pending"
+        }
+      ]
+    },
+    "body": "## 字段说明\nchannel_code 出现在查询回执中。是否代表放款时的渠道有待确认。\n"
+  },
+  "metric-27ac": {
+    "readOnly": false,
+    "header": {
+      "version": 1,
+      "title": "月末渠道合同逾期率（草案）",
+      "scope": {
+        "user": "demo",
+        "workspace": "loan-risk",
+        "environment": "training"
+      },
+      "date": "2026-12-01",
+      "kind": "metric",
+      "id": "metric-27ac",
+      "revision": 1,
+      "tables": [
+        "table-6d218ad3d58ecf947ad9f6cb9bb25be0"
+      ],
+      "numerator": "月末 DPD ≥ 30 的去重合同数",
+      "denominator": "同期纳入范围的去重合同数"
+    },
+    "body": "## 适用范围\n虚构车贷产品 A。分母为零时不计算。展期和核销排除规则待业务确认。\n"
+  },
+  "topic-0a01": {
+    "readOnly": false,
+    "header": {
+      "version": 1,
+      "title": "月报口径沿革",
+      "scope": {
+        "user": "demo",
+        "workspace": "loan-risk",
+        "environment": "training"
+      },
+      "date": "2026-12-01",
+      "kind": "topic",
+      "id": "topic-0a01",
+      "tasks": [
+        "task-7bd2"
+      ]
+    },
+    "body": "## 未决事项\n对账后确认重组合同的处理方式。\n"
+  },
+  "preference-0b01": {
+    "readOnly": false,
+    "header": {
+      "version": 1,
+      "title": "渠道报表显示观察日",
+      "scope": {
+        "user": "demo",
+        "workspace": "loan-risk",
+        "environment": "training"
+      },
+      "date": "2026-12-01",
+      "kind": "preference",
+      "id": "preference-0b01",
+      "evidence": [
+        "evidence-0043"
+      ]
+    },
+    "body": "## 分析师约定\n展示渠道报表时同时给出观察日期。\n"
+  },
+  "evidence-0042": {
+    "readOnly": false,
+    "header": {
+      "version": 1,
+      "title": "模拟查询回执",
+      "scope": {
+        "user": "demo",
+        "workspace": "loan-risk",
+        "environment": "training"
+      },
+      "date": "2026-12-01",
+      "kind": "evidence",
+      "id": "evidence-0042",
+      "session": "demo-session",
+      "turn": 3,
+      "seq": 42,
+      "callId": "query-demo"
+    },
+    "body": "## 来源\n虚构工具回执，仅登记字段名。\n"
+  },
+  "evidence-0043": {
+    "readOnly": false,
+    "header": {
+      "version": 1,
+      "title": "分析师的明确约定",
+      "scope": {
+        "user": "demo",
+        "workspace": "loan-risk",
+        "environment": "training"
+      },
+      "date": "2026-12-01",
+      "kind": "evidence",
+      "id": "evidence-0043",
+      "session": "demo-session",
+      "turn": 4,
+      "seq": 43
+    },
+    "body": "## 来源\n分析师明确要求展示观察日期。\n"
+  }
+}
