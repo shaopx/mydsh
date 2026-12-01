@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>数据分析师的个人工作记录 · MyDSH</title><style>*{box-sizing:border-box}body{margin:auto;max-width:960px;padding:32px clamp(16px,4vw,48px) 60px;color:#192d35;background:#faf9f6;font:17px/1.75 system-ui,sans-serif}a{color:#006764;text-underline-offset:.2em;overflow-wrap:anywhere}nav,aside{padding:15px 18px;background:#e7f1ef;border-radius:8px}nav a{display:inline-block;margin-right:1.2em}h1{font-size:clamp(30px,5vw,46px);line-height:1.2}h2{margin:2em 0 .4em;color:#185050;font-size:1.45em}h3{font-size:1.08em;margin-bottom:.3em}p{margin:.6em 0 1em}pre{padding:16px;background:#162f35;color:#f5f6f2;border-radius:6px;overflow:auto;line-height:1.6}code{font-size:.9em}table{border-collapse:collapse;width:100%;line-height:1.55}td,th{text-align:left;padding:10px;vertical-align:top;border-bottom:1px solid #c4d1ce}th{background:#e6eeec}.tbl{overflow-x:auto}.flow{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:8px}.flow li{padding:8px 12px;background:#daebe7;border-radius:5px;font-weight:600}.flow li:not(:last-child)::after{content:' →';color:#087564}summary{cursor:pointer;color:#075d5c;font-weight:650;padding:12px 0}details{border-bottom:1px solid #bdcfca}footer{margin-top:36px;font-size:.9em}</style></head><body><header><a href="index.html">MyDSH 学习目录</a><h1>数据分析师的个人工作记录</h1><p>面向内网的数据提取、数据处理和车贷风险分析。用可手改的 Markdown 保存分析师的经历，沿任务、数据表与指标之间的关系，让下一次分析从已有证据开始。</p></header><nav aria-label="本文目录"><a href="#s1">从分析师的一天开始</a><a href="#s2">文件布局与写入权</a><a href="#s3">一份任务笔记</a><a href="#s4">从元数据走向表卡</a><a href="#s5">指标卡决定能否复用口径</a><a href="#s6">任务归档与周期整理</a><a href="#s7">新问题如何找到旧经验</a><a href="#s8">可控的明文与第一版范围</a></nav><main><section id="s1"><h2>从分析师的一天开始</h2><p>周一，分析师问“上季度各渠道的车贷逾期表现如何”，查了合同与期次快照，发现展期样本存在重复。周五，同事要一份同口径的月报。理想情况下，分析师打开旧任务就能看到当时选了哪两张表、按什么粒度统计、还缺谁的确认。新会话也能找到这份记录，先问清本月是否沿用历史口径。</p><p>这个场景中的表和指标均为虚构示例。设计也适用于没有 SQL 的工作：解释一个概念、处理工作簿、核对报告、调查一次没有解决的故障，都是值得保留的经历。用户表达的假设按假设保存；模型猜测和现场已验证的结果分别标明依据。</p><ol class="flow"><li>问了什么</li><li>操作了哪些资料</li><li>采取了什么行动</li><li>结果与未决问题</li><li>下次从哪里接着做</li></ol><p>第一版的可用标准：断网时关掉 MyDSH，仍能用文本编辑器读懂任务；新开会话问“上次为什么这样算”，能看到原始任务、引用来源和适用范围。实现按<a href="数据分析师个人工作记录开发计划.md">逐项开发计划</a>推进。</p></section><section id="s2"><h2>文件布局与写入权</h2><pre><code>个人记录/
+  任务/2026/12/2026-12-01_核对渠道逾期率_7bd2.md
+  数据资产/表/合同主表_8df1.md
+  数据资产/表/还款计划日快照_1fc2.md
+  数据资产/指标/观察日合同逾期率_27ac.md
+  专题/车贷月报沿革.md
+  我的约定.md
+  索引.md
+  .state/  # 明文处理进度、删除标记与待处理状态，供程序恢复</code></pre><p>默认放在 MyDSH 用户数据目录下，可由分析师指定目录，设置里提供“打开个人记录目录”。业务内容以 UTF-8 Markdown 保存，顶部 YAML 便于筛选；文件名用可读标题和短后缀，跨文件关联用稳定 id。数据库标识里的点、斜杠等字符不直接当文件路径。多个数据环境、项目和工作区即使同名也要分域。</p><div class="tbl"><table><thead><tr><th>文件</th><th>负责保存什么</th><th>更新方式</th></tr></thead><tbody><tr><td>任务</td><td>问题、资料、尝试、结果、待核实事项、下一步和来源</td><td>程序更新自动区，人工补充单独保留。</td></tr><tr><td>表卡／指标卡</td><td>资产用途、已知限制、证据、历史案例或指标版本</td><td>自动采集结构；人工确认保留署名或来源及时间。</td></tr><tr><td>专题</td><td>多项工作的时间线与目前认识</td><td>合并新增证据；过时经验保留日期。</td></tr><tr><td>我的约定</td><td>分析师明确希望以后遵循的约定</td><td>仅按明确要求更新。一次要求用 HTML 不自动升级为长期偏好。</td></tr><tr><td>索引／处理状态</td><td>目录、进度、排除与删除状态</td><td>索引可重建；进度和删除标记随记录备份，删除标记不保存原文。</td></tr></tbody></table></div></section><section id="s3"><h2>一份任务笔记</h2><pre><code>---
+version: 1
+id: task-7bd2
+date: 2026-12-01
+scope: demo-risk-prod
+project: 车贷贷后分析
+status: 待业务确认
+tags: [车贷, 贷后, 渠道, 逾期]
+tables:
+  - id: demo-risk-prod/dwd/loan_contract
+    role: 筛选合同范围，取得放款渠道
+    columns: [contract_id, channel_code, disbursement_date]
+    evidence: 已执行查询
+  - id: demo-risk-prod/dwd/repayment_plan_snapshot
+    role: 按观察日取得各期还款状态
+    columns: [contract_id, installment_no, snapshot_date, dpd]
+    evidence: 已执行查询
+metrics: [metric-27ac]
+sources: [{session: demo-session, turn: 3, seq: 42}]
+---
+# 核对渠道逾期率
+## 我当时想解决什么
+按月末、按渠道比较已放款合同的逾期情况。
+## 资料与操作
+限定月末快照；检查合并前后的合同数，并抽查重复期次。
+## 结果与疑点
+发现一组重复期次。展期是否需要保留最新计划，待业务确认。
+## 下次接着做
+先确认重组标识与口径，再定稿。
+## 我的补充
+（由分析师维护）</code></pre><p>tags 放业务语言；tables 用环境限定的表标识并写明角色，metrics 指向指标定义。题目很短时，笔记也应简短。一次模型调用或一次工具调用只是一条证据。Session 是来源，可能包含多项任务；同一目标也可能跨越多个会话。来源可用 sessionId、轮次、事件序号、callId 或用户维护的文档引用，原日志消失时保留“来源已不可用”的状态。</p></section><section id="s4"><h2>从元数据走向表卡</h2><p>先回答“一行代表什么、能回答什么、哪些场合容易算错”，再列字段。宽表可以先登记结构，将业务解释集中在实际用过的少数字段。下面是表卡应能表达的内容。</p><div class="tbl"><table><thead><tr><th>示例条目</th><th>内容与证据</th></tr></thead><tbody><tr><td>业务别名和用途</td><td>还款计划日快照、期次快照；用于回溯某观察日合同各期的逾期状态。</td></tr><tr><td>候选粒度</td><td>合同 × 期次 × 快照日。历史 SQL 按此分组仅提供线索；需核实展期是否打破唯一性。</td></tr><tr><td>关键字段</td><td>snapshot_date 是筛选列；日终截点待负责人确认。dpd 与逾期天数有关，宽限期、部分还款处理需查 ETL 或口径文档。</td></tr><tr><td>关联经验</td><td>记录左右表、关联键、预期基数、方向、期间与过滤条件，以及实际匹配率、唯一性、关联前后行数；成功执行 JOIN 本身无法证明口径正确。</td></tr><tr><td>使用限制与案例</td><td>先筛观察日，再归并到合同粒度。历史快照保留期按环境核验。附已使用任务、最近验证日期和人工修订。</td></tr></tbody></table></div><p>同一份卡片可以同时出现不同来源：DDL 可以证实字段存在和类型；报表 SQL 证明某份报表怎样算；限定范围的只读核验证明该样本有哪些重复；负责人确认则可说明业务定义、生效时间和适用产品。模型从名字推断的解释只作为候选。出现冲突时并列保留证据与范围，等待确认。</p><p>把“提及、SQL 文本待验证、执行失败、已执行查询”分别记录。在工具结果明确回执后，才把表计入已成功使用。CTE 名、临时表和别名需要解析到适当层级；动态 SQL、部分成功的多语句脚本、没有逐语句回执的 shell 输出都可能不足以确认真实访问了哪张表。遇到这些情况保留未知。</p></section><section id="s5"><h2>指标卡决定能否复用口径</h2><p>“近三个月的逾期率”至少要辨明观察月份、样本合同、合同数或余额口径、DPD 阈值与渠道归属时点。表找对了，也可能算出含义不同的数。</p><pre><code># 观察日合同逾期率（示例草案）
+指标 id：metric-27ac　版本：草案 1　适用：示例产品 A
+时间：逐月月末快照；合同范围、核销排除和时区待业务确认。
+分母：符合范围的去重合同数；分母为零时标记不可计算。
+分子：上述合同中，观察日任一期 dpd &gt;= 30 的去重合同数。
+渠道：拟取放款时渠道。金额加权口径单独建卡。
+依赖：合同主表、还款计划日快照；关联键 contract_id。
+核验：限定日期比对合同数；确认展期策略后，与同口径月报对账。
+来源：关联任务与口径文件；确认者、确认时间、生效期间待填。</code></pre><p>业务口径发生变化时建立新版本并标注生效区间，保留旧任务使用的版本。用户问“沿用上季度月报”时，先找当时适用的版本；若还存在两套合理口径，只问影响结论的一句，例如“这次按合同数还是余额？”</p></section><section id="s6"><h2>任务归档与周期整理</h2><ol class="flow"><li>捕获轮次结束</li><li>异步入队</li><li>核对新增证据</li><li>更新任务和资产卡</li><li>推进进度</li></ol><p>每轮结束保存证据，按业务目标归档。默认将“请继续”“仍有重复”等后续消息追加到当前任务；用户可另起、完成、拆分或合并。跨会话用“延续任务”链接。成功、失败、主动取消、现场待验证均可入档。归档后台独立执行，不延迟聊天；模型不可用时保留待补写状态。内部归纳请求不再产生归档任务。</p><p>按 sessionId 与事件进度幂等处理；同一证据更新任务、表卡和索引，要能在进程中途退出后恢复。以文档版本和原文摘要检查编辑冲突；有冲突时保留待审稿和人工原文。程序间使用锁，外部编辑器不会遵守程序锁，不能把一次 rename 当成防止所有并发覆盖的保证。</p><p>每新增 5 项已完成任务可触发专题整理，也可手动整理，5 是试运行起点。只读新增记录与关联旧记录；为每个结论列出处。比如“32K 时发生溢出”和“后来升级 128K”可以同时成立。新环境不会抹掉旧事实。重复执行整理不应重复追加同一句结论。</p></section><section id="s7"><h2>新问题如何找到旧经验</h2><ol class="flow"><li>确定工作区和数据环境</li><li>业务词／别名／指标匹配</li><li>筛证据与适用时间</li><li>推荐候选表和理由</li><li>核对当前结构与数据</li><li>生成本次任务记录</li></ol><p>普通文件索引先匹配业务词、指标名、项目、表名、字段、错误码和时间，再沿任务与卡片链接找材料。优先选同环境、经确认、有成功案例且时间适用的候选。界面给出推荐理由，例如“上季度月报用它取放款渠道”；若只有模型推测则明确提示。首版可以没有向量库和 embedding 服务。</p><p>先做人工搜索，再提供可独立关闭的自动引用。初始建议每次至多 3 条、合计约 1,500 个估算 token，并服从当前请求剩余预算。Trace 展示来源、理由、实际送入的摘录、尺寸和缺省原因。“本次不用个人记录”优先。授权不足、空间不足、记录不存在时跳过引用。主动要求做历史回顾时允许分批阅读。</p><p>新查询执行前仍核对当前字段、快照分区、主键唯一性与关联匹配率。过去的成功经验既不能证明今天结构未变，也不能给当前账号授予数据库访问权限。</p></section><section id="s8"><h2>可控的明文与第一版范围</h2><p>记录根目录按用户隔离；每个工作区可选关闭、仅标题、详细记录。只保存所需的数据资产标识、操作类型、业务用途、聚合核验结论和证据定位。默认不收录原始客户行、姓名、证件号、电话、银行卡、连接凭据，也不原样保存带字面值的 SQL 或工具输出。限制应在落盘及发给归纳模型之前执行，并覆盖待处理文件、索引和诊断。企业内网使用时只用获准的本地或内网路由。</p><p>用户可以改正、删除、排除项目或禁用本次引用。删除后保留不含正文的删除标识，防止重放旧日志使其复活；标出受影响的专题、索引与缓存。需要明确区分个人记录与原始会话各自的删除范围。文件本身的访问依赖操作系统和目录权限。</p><div class="tbl"><table><thead><tr><th>交付阶段</th><th>可独立使用的结果</th></tr></thead><tbody><tr><td>写得准</td><td>任务结束后出现可读 Markdown；已验证、假设、未决事项和来源分明；支持修订、补写和删除。</td></tr><tr><td>找得到</td><td>可以按业务词找到用过的表、字段、指标和案例，知道为什么推荐、还有哪里不确定。</td></tr><tr><td>用得上</td><td>新会话按需引用，Trace 能复查，相关专题按增量更新。</td></tr></tbody></table></div><p>先用二三十份真实、获准归档的工作记录评估质量。可先让分析师抽查“用过的表是否属实”“业务说明是否有来源”“是否保住人工修订”，再决定是否开启自动引用。当前交付物为设计和实施计划，产品功能待后续开发。</p></section></main><footer>设计稿 · 文中数据资产均为示例 · <a href="数据分析师个人工作记录开发计划.md">功能开发与验收计划</a></footer></body></html>
