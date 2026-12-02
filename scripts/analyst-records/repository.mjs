@@ -62,34 +62,58 @@ export async function openRepository(directory, scope, { enabled = false, atomic
     validateId(id)
     return join(state, 'deleted', hash(JSON.stringify([scope.user,scope.workspace,scope.environment,id])))
   }
-  async function scan(directory, found) {
+  async function scan(directory, found, diagnostics) {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       if (entry.name.startsWith('.') || entry.isSymbolicLink()) continue
       const path = await checked(join(directory, entry.name))
-      if (entry.isDirectory()) { await scan(path, found); continue }
+      if (entry.isDirectory()) { await scan(path, found, diagnostics); continue }
       if (!entry.isFile() || !entry.name.endsWith('.md')) continue
       const raw = await readFile(path, 'utf8')
       if (!/^\uFEFF?---\r?\n/.test(raw)) continue
-      const doc = parseRecord(raw)
+      let doc
+      try { doc = parseRecord(raw) }
+      catch {
+        diagnostics.push({ path, reason: 'invalid-markdown-record' })
+        continue
+      }
       if (doc.readOnly || !sameScope(doc.header.scope, scope)) continue
       if (found.has(doc.header.id)) throw new Error('duplicate record id')
       found.set(doc.header.id, { ...doc, path, version: hash(raw), raw })
     }
   }
-  async function index() { const found = new Map(); await scan(root, found); return found }
+  async function index(diagnostics = []) { const found = new Map(); await scan(root, found, diagnostics); return found }
   async function read(id) {
     if (await stat(await checked(marker(id)))) return null
     return (await index()).get(id) ?? null
   }
   return {
     read,
+    async diagnostics() {
+      const issues = []
+      await index(issues)
+      return issues
+    },
+    async ownedDrafts(id) {
+      const directory = await checked(join(state, 'drafts'))
+      if (!await stat(directory)) return []
+      const drafts = []
+      for (const entry of await readdir(directory, { withFileTypes: true })) {
+        if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+        const path = await checked(join(directory, entry.name))
+        const raw = await readFile(path, 'utf8')
+        let doc
+        try { doc = parseRecord(raw) } catch { continue }
+        if (!doc.readOnly && sameScope(scope, doc.header.scope) && (!id || doc.header.id === id)) drafts.push(path)
+      }
+      return drafts
+    },
     async list() {
       const rows = []
       for (const row of (await index()).values())
         if (!await stat(await checked(marker(row.header.id)))) rows.push(row)
       return rows
     },
-    async put(record, expectedVersion, { generated, fields = [] } = {}) {
+    async put(record, expectedVersion, { generated, fields = [], draftKey } = {}) {
       const raw = formatRecord(record)
       const { header } = record
       if (!sameScope(scope, header.scope)) throw new Error('scope mismatch')
@@ -99,7 +123,8 @@ export async function openRepository(directory, scope, { enabled = false, atomic
         const path = await checked(current?.path ?? join(root, recordPath(header)))
         const disk = await stat(path) ? await readFile(path, 'utf8') : null
         async function conflict() {
-          const draft = join(state, 'drafts', header.id + '-' + randomUUID() + '.md')
+          const draft = join(state, 'drafts', header.id + '-' + (draftKey ? hash(draftKey).slice(0, 32) : randomUUID()) + '.md')
+          if (draftKey && await stat(await checked(draft))) return { status: 'conflict', draft }
           await write(draft, formatRecord({header:{...header,conflictBase:expectedVersion},body: generated === undefined ? record.body : mergeBody(record.body,generated)}))
           return { status:'conflict', draft }
         }
