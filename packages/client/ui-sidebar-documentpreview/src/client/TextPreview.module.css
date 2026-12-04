@@ -33,7 +33,8 @@
 
 /* One 38px row flush under the pane's strip: the path, then the type's
    controls at its end. With the strip's 38px above, its rule lies where the
-   conversation header is a separate 40px row and no longer shares this line.
+   conversation header's does (ui-conversation ConversationRoot `.header`,
+   76px with the same rule), so the two lines meet at the column edge.
 
    The same row, path, and controls are drawn by the files tab
    (ui-sidebar-files FilesBody `.header`); TODO: once the artifact and slot
