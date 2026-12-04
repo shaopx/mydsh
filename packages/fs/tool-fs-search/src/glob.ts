@@ -14,7 +14,8 @@ import { sep } from 'node:path'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
 import type { GenericCallView, SearchResultView, ToolResult } from '@deepseek-ai/dsh-tools'
 import type { SpillRef } from '@deepseek-ai/dsh-spill'
-import { runRipgrep, toWorkdirRelative, trySaveFormattedResult } from './search-core.ts'
+import { ripgrepGlobPattern, runRipgrep, toWorkdirRelative, trySaveFormattedResult } from './search-core.ts'
+import type { RipgrepGlobOptions } from './search-core.ts'
 import { globSearchMeta, searchViewFromMeta } from './presentation.ts'
 import { acceptedDirectCallValue } from './direct-call.ts'
 
@@ -81,17 +82,21 @@ export function parseGlobArgs(args: { pattern: string; path?: string }): GlobInp
  * search root rides behind `--` so a leading-dash path can never be parsed as
  * a flag. `--sort=modified` orders by modification time, `--no-ignore
  * --hidden` searches ignored and hidden files, and
- * {@link GLOB_VCS_EXCLUDES} keeps VCS metadata out. Simple directory prefixes
- * prune unrelated subtrees through directory-name globs without changing the
- * search root, path separators, or symlink handling. The last matching glob
- * wins. A fixed 8 KiB budget bounds added argv bytes; larger additions retain
- * the original traversal, since even linear growth can exceed command-line limits.
+ * {@link GLOB_VCS_EXCLUDES} keeps VCS metadata out. The pattern is rewritten
+ * with {@link ripgrepGlobPattern} before directory pruning, so a Windows
+ * separator participates in pruning. Simple directory prefixes prune unrelated
+ * subtrees through directory-name globs without changing the search root or
+ * symlink handling. The last matching glob wins. A fixed 8 KiB budget bounds
+ * added argv bytes; larger additions retain the original traversal, since even
+ * linear growth can exceed command-line limits.
  *
  * @param input - the validated arguments.
+ * @param options - session directory and OS used to rewrite a Windows glob. Omitted on POSIX, where the pattern is unchanged.
  * @returns the complete ripgrep argument vector (excluding the binary itself).
  */
-export function buildGlobCommand(input: GlobInput): string[] {
-  const directories = input.pattern.split('/').slice(0, -1)
+export function buildGlobCommand(input: GlobInput, options?: RipgrepGlobOptions): string[] {
+  const pattern = ripgrepGlobPattern(input.pattern, options, input.path)
+  const directories = pattern.split('/').slice(0, -1)
   const pruning: string[] = []
   if (input.path === undefined && directories.length > 0
     && directories.every(part => /^[\w .-]+$/.test(part) && part !== '.' && part !== '..' && !GLOB_VCS_EXCLUDES.includes(part))) {
@@ -104,7 +109,7 @@ export function buildGlobCommand(input: GlobInput): string[] {
   const parts = [
     '--files',
     ...pruning,
-    `--glob=${input.pattern}`,
+    `--glob=${pattern}`,
     '--sort=modified',
     '--no-ignore',
     '--hidden',
@@ -352,7 +357,7 @@ export function applyGlobTool(ctx: Context, caps: GlobToolCaps): void {
     },
     async execute(args, exec) {
       const input = parseGlobArgs(args)
-      const run = await runRipgrep(ctx, exec, 'glob', buildGlobCommand(input), caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
+      const run = await runRipgrep(ctx, exec, 'glob', workdir => buildGlobCommand(input, { workdir }), caps.rawOutputMaxBytes, caps.graceMs, caps.stderrMaxBytes)
       const root = input.path === undefined ? '.' : toWorkdirRelative(input.path, run.workdir)
       if (run.noMatches) return { root, paths: [] }
 

@@ -19,7 +19,7 @@
  * @module @deepseek-ai/dsh-tool-fs-search/search-core
  */
 
-import { isAbsolute, relative, sep } from 'node:path'
+import { isAbsolute, relative, sep, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { spawnRipgrep } from '@deepseek-ai/dsh-util-ripgrep'
 export { resolveRgPath } from '@deepseek-ai/dsh-util-ripgrep'
@@ -95,6 +95,72 @@ export class SearchError extends HarnessError {
     super(message, code, options)
     this.code = code
   }
+}
+
+/** Where a model glob is rewritten for ripgrep. `platform` defaults to the running OS. */
+export interface RipgrepGlobOptions {
+  /** OS whose glob separators apply. Tests pass this so Windows behavior runs on every host. */
+  platform?: NodeJS.Platform
+  /** Session directory ripgrep uses as its cwd. */
+  workdir?: string
+}
+
+/**
+ * Rewrite one model glob into the pattern ripgrep matches.
+ *
+ * Ripgrep treats `\` as an escape on every OS, and matches a pattern that
+ * contains `/` against the path relative to its cwd. On win32 a `\` is a path
+ * separator — a Windows filename cannot contain one — so each becomes `/`.
+ * A prefix equal to the session directory is removed. When the files are on
+ * another drive, an absolute search path is removed only when the remainder
+ * is a basename glob such as `*.sql`: ripgrep still matches cwd-relative
+ * paths, and a basename glob matches inside the search directory. POSIX
+ * patterns are unchanged, because `\` can be a filename character there.
+ *
+ * @param pattern - the model glob (`glob` `pattern` or `grep` `include`).
+ * @param options - the OS and the session directory. `platform` defaults to the running OS.
+ * @param path - the model's search path, absolute or relative to `options.workdir`.
+ * @returns the glob passed to ripgrep.
+ */
+export function ripgrepGlobPattern(pattern: string, options: RipgrepGlobOptions = {}, path?: string): string {
+  const platform = options.platform ?? process.platform
+  if (platform !== 'win32') return pattern
+  const slashed = pattern.replaceAll('\\', '/')
+  if (options.workdir !== undefined) {
+    const relativeToWorkdir = withoutWinPrefix(slashed, options.workdir)
+    if (relativeToWorkdir !== undefined) return relativeToWorkdir
+  }
+  if (path === undefined) return slashed
+  const absolute = options.workdir === undefined || win32.isAbsolute(path)
+    ? path
+    : win32.resolve(options.workdir, path)
+  if (!win32.isAbsolute(absolute)) return slashed
+  const rest = withoutWinPrefix(slashed, absolute)
+  if (rest === undefined || rest.includes('/')) return slashed
+  return rest
+}
+
+/** Drop a Windows directory prefix, keeping the original remainder. A prefix must end on a separator. */
+function withoutWinPrefix(pattern: string, prefix: string): string | undefined {
+  const text = winGlobPath(pattern)
+  const base = winGlobPath(prefix)
+  if (base === '' || base === '/') return undefined
+  const boundary = base.endsWith('/') ? base : `${base}/`
+  if (!text.toLowerCase().startsWith(boundary.toLowerCase())) return undefined
+  const rest = text.slice(boundary.length)
+  return rest.length === 0 ? undefined : rest
+}
+
+/** Forward-slash form of one Windows path, without a trailing separator except a drive root. */
+function winGlobPath(value: string): string {
+  const slashed = value.replaceAll('\\', '/')
+  if (/^[A-Za-z]:$/.test(slashed)) return `${slashed}/`
+  if (slashed.length > 1 && slashed.endsWith('/')) {
+    const trimmed = slashed.replace(/\/+$/, '')
+    if (/^[A-Za-z]:$/.test(trimmed)) return `${trimmed}/`
+    return trimmed
+  }
+  return slashed
 }
 
 /** The completed acquisition of one `rg` run: complete stdout plus the resolved workdir. */
@@ -185,7 +251,8 @@ function completeStdout(toolName: string, stdout: SubprocessOutputRead, rawOutpu
  * @param ctx - the plugin context; execution uses its `subprocess` service.
  * @param exec - the tool-execution context; supplies the owning Agent and the abort signal.
  * @param toolName - `glob` or `grep`, used in error messages.
- * @param argv - the ripgrep arguments (every model value an unquoted argv element; no shell layer exists).
+ * @param argv - the ripgrep arguments, or a function of the resolved workdir when a glob must be rewritten first.
+ * Every model value is an unquoted argv element; no shell layer exists.
  * @param rawOutputMaxBytes - cap on the complete raw stdout the tool will parse.
  * @param graceMs - the seam's terminate-escalation grace period.
  * @param stderrMaxBytes - cap on the retained stderr diagnostic tail.
@@ -195,7 +262,7 @@ export async function runRipgrep(
   ctx: Context,
   exec: ToolExecution,
   toolName: string,
-  argv: readonly string[],
+  argv: readonly string[] | ((workdir: string) => readonly string[]),
   rawOutputMaxBytes: number,
   graceMs: number,
   stderrMaxBytes: number,
@@ -206,10 +273,11 @@ export async function runRipgrep(
   const workdir = exec.agent === undefined
     ? process.cwd()
     : await ctx.workingDirectory.ensure(exec.agent, exec.signal)
+  const command = typeof argv === 'function' ? argv(workdir) : argv
   let handle: SubprocessHandle
   try {
     handle = await spawnRipgrep(ctx.subprocess, {
-      argv,
+      argv: command,
       cwd: workdir,
       stdio: {
         stdin: 'ignore',

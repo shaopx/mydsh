@@ -364,6 +364,75 @@ describe('command construction (plain argv)', () => {
     ])
   })
 
+  it('rewrites a Windows glob so backslash does not escape the wildcard', () => {
+    const inDirectory = buildGlobCommand({
+      pattern: 'D:\\data\\03知识图谱\\generated_sql\\*.sql',
+      path: 'D:\\data\\03知识图谱\\generated_sql',
+    }, { platform: 'win32', workdir: 'D:\\data' })
+    expect(inDirectory).toContain('--glob=03知识图谱/generated_sql/*.sql')
+    expect(inDirectory.at(-2)).toBe('--')
+    expect(inDirectory.at(-1)).toBe('D:\\data\\03知识图谱\\generated_sql')
+
+    const fromWorkspace = buildGlobCommand({
+      pattern: 'D:\\data\\03知识图谱\\generated_sql\\*.sql',
+    }, { platform: 'win32', workdir: 'D:\\data' })
+    expect(fromWorkspace[1]).toBe('--glob=03知识图谱/generated_sql/*.sql')
+
+    const otherDrive = buildGlobCommand({
+      pattern: 'D:\\data\\03知识图谱\\generated_sql\\*.sql',
+      path: 'D:\\data\\03知识图谱\\generated_sql',
+    }, { platform: 'win32', workdir: 'C:\\Users\\me\\project' })
+    expect(otherDrive).toContain('--glob=*.sql')
+
+    expect(buildGlobCommand({
+      pattern: 'D:\\database\\*.sql',
+    }, { platform: 'win32', workdir: 'D:\\data' })[1]).toBe('--glob=D:/database/*.sql')
+
+    expect(buildGlobCommand({
+      pattern: 'src\\lib\\*.ts',
+    }, { platform: 'win32' })).toContain('--glob={src,lib}/')
+
+    expect(buildGrepCommand({
+      pattern: 'select',
+      path: 'D:\\data\\03知识图谱\\generated_sql',
+      include: 'D:\\data\\03知识图谱\\generated_sql\\*.sql',
+    }, { platform: 'win32', workdir: 'C:\\work' })).toContain('--glob=*.sql')
+  })
+
+  it('keeps Windows prefix edges from eating a shorter directory or a basename', () => {
+    expect(buildGlobCommand({
+      pattern: 'other\\*.sql', path: 'subdir',
+    }, { platform: 'win32', workdir: 'D:\\data' })[1]).toBe('--glob=other/*.sql')
+    expect(buildGlobCommand({
+      pattern: 'src\\*.ts', path: 'src',
+    }, { platform: 'win32' })[1]).toBe('--glob=src/*.ts')
+    expect(buildGlobCommand({
+      pattern: 'src\\*.ts',
+    }, { platform: 'win32', workdir: '/' })).toContain('--glob=src/*.ts')
+    expect(buildGlobCommand({
+      pattern: 'src\\*.ts',
+    }, { platform: 'win32', workdir: '' })).toContain('--glob=src/*.ts')
+    expect(buildGlobCommand({
+      pattern: 'D:\\data\\*.sql',
+    }, { platform: 'win32', workdir: 'D:\\' })).toContain('--glob=data/*.sql')
+    expect(buildGlobCommand({
+      pattern: 'D:\\data\\03\\*.sql',
+    }, { platform: 'win32', workdir: 'D:\\data\\' })).toContain('--glob=03/*.sql')
+    expect(buildGlobCommand({
+      pattern: 'D:\\',
+    }, { platform: 'win32', workdir: 'D:' })[1]).toBe('--glob=D:/')
+    expect(buildGlobCommand({
+      pattern: 'D:\\data\\03\\nested\\*.sql',
+      path: 'D:\\data\\03',
+    }, { platform: 'win32', workdir: 'C:\\work' })[1]).toBe('--glob=D:/data/03/nested/*.sql')
+  })
+
+  it('leaves a POSIX backslash in a glob unchanged', () => {
+    const pattern = String.raw`dir\*.sql`
+    expect(buildGlobCommand({ pattern }, { platform: 'linux' })[1]).toBe(`--glob=${pattern}`)
+    expect(buildGrepCommand({ pattern: 'x', include: pattern }, { platform: 'linux' })).toContain(`--glob=${pattern}`)
+  })
+
   it('glob: the search root rides behind -- as a plain element', () => {
     expect(buildGlobCommand({ pattern: '*.md', path: 'docs dir' })).toEqual(['--files', '--glob=*.md', '--sort=modified', '--no-ignore', '--hidden',
       '--glob=!**/.git', '--glob=!**/.git/**',
@@ -480,6 +549,19 @@ describe('workdir derivation and signal forwarding', () => {
     expect(result.isError).toBe(true)
     expect(result.error).toMatchObject({ info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH } })
     expect(subprocess.spawns).toHaveLength(0)
+  })
+
+  it('runs a prebuilt argv vector without rewriting it', async () => {
+    const { ctx, subprocess } = await setup()
+    subprocess.handler = () => runResult('a.ts\n')
+    const callId = brandString<ToolCallId>('array-argv')
+    const exec: ToolExecution = {
+      signal: new AbortController().signal, name: 'glob', callId, rootCallId: callId,
+      arguments: {}, token: Symbol('array-argv') as ToolExecutionToken,
+    }
+    const run = await runRipgrep(ctx, exec, 'glob', ['--files', '--glob=*.ts'], 1_000_000, 3_000, 64 * 1024)
+    expect(run.stdout).toBe('a.ts\n')
+    expect(subprocess.spawns[0]?.argv).toContain('--glob=*.ts')
   })
 
   it('fails a pre-aborted exec.signal before spawn with SEARCH_ABORTED', async () => {
