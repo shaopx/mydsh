@@ -3,7 +3,7 @@
    stacked above the view still paints its active bar over the view's top
    edge. */
 .root {
-  --dsh-trajectory-toolbar-height: 32px;
+  --dsh-trajectory-toolbar-height: 28px;
 
   isolation: isolate;
   display: flex;

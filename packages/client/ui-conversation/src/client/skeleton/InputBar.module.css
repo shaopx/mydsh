@@ -85,6 +85,38 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
+/* An empty docked draft shares one row with its actions. Typing, or an
+   attachment, returns the text to its own line above the actions. */
+.root:not(.hero) .card[data-composer-empty] {
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+  padding-top: 0;
+}
+
+.root:not(.hero) .card[data-composer-empty] .scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.root:not(.hero) .card[data-composer-empty] .input {
+  min-height: 36px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.root:not(.hero) .card[data-composer-empty] .row {
+  flex: none;
+  width: auto;
+  flex-wrap: nowrap;
+  padding: 2px 6px 2px 0;
+  gap: 8px;
+}
+
+.root:not(.hero) .card[data-composer-empty] .placeholder {
+  inset: 6px 8px auto 14px;
+}
+
 @media (pointer: coarse) {
   .card {
     font-size: max(16px, var(--dsh-content-font-size, 14px));
