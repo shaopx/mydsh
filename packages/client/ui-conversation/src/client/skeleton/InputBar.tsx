@@ -17,7 +17,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react'
 import clsx from 'clsx'
 import {
-  focusWithoutRing, IconPlusOutlineMedium, IconTriangleRightFillRegular, IconWarningOutlineRegular, isMobileDevice, Toast, Tooltip,
+  focusWithoutRing, IconChevronDownOutlineMedium, IconChevronUpOutlineMedium, IconPlusOutlineMedium,
+  IconTriangleRightFillRegular, IconWarningOutlineRegular, isMobileDevice, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 // Type-only: the `plan` projection key merge (the TodoDock posture — the
 // composer reads a host-computed value; the domain owns the key).
@@ -67,6 +68,7 @@ export const InputBar = memo(function InputBar({
   void useLexicon // hook seat stays bound by the inject compartment; text-ref decoration rides the shell's editor transforms
   const commandMenuOpen = useMenuLauncher(source => source === 'command')
   const [activity, setActivity] = useState(false)
+  const [composerCollapsed, setComposerCollapsed] = useState(false)
   useEffect(() => { setActivity(false) }, [sessionId])
   const promptError = useSession(s => s.promptError) ?? null
   const running = useSession(s => s.running) ?? false
@@ -460,6 +462,7 @@ export const InputBar = memo(function InputBar({
         tabIndex={-1}
         className={clsx(css.card, workspaceTrigger && css.cardWorkspaceTrigger)}
         data-composer-card
+        data-composer-collapsed={variant === 'composer' && composerCollapsed ? '' : undefined}
         onClick={workspaceTrigger ? onRequestWorkspace : undefined}
         onPointerDown={workspaceTrigger ? (e) => { e.stopPropagation() } : undefined}
         onMouseDown={onCardMouseDown}
@@ -503,6 +506,22 @@ export const InputBar = memo(function InputBar({
         />
         <div ref={rowRef} className={css.row}>
           <div className={css.tools} hidden={activity}>
+            {variant === 'composer' && (
+              <Tooltip label={composerCollapsed ? t('input.expand') : t('input.collapse')} side="top" delayMs={500} portal>
+                <button
+                  type="button"
+                  className={css.fold}
+                  aria-label={composerCollapsed ? t('input.expand') : t('input.collapse')}
+                  aria-expanded={!composerCollapsed}
+                  onMouseDown={keepFocus}
+                  onClick={() => { setComposerCollapsed(value => !value) }}
+                >
+                  {composerCollapsed
+                    ? <IconChevronUpOutlineMedium size={14} />
+                    : <IconChevronDownOutlineMedium size={14} />}
+                </button>
+              </Tooltip>
+            )}
             <Tooltip label={t('input.commands')} side="top" delayMs={500} portal>
               <button
                 type="button"

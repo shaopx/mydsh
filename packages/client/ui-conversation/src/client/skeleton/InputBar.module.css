@@ -253,9 +253,21 @@
 }
 
 /* Hero (centered empty-state) keeps the 2-line floor (figma min-h 52 = ~2 × 24
-   line + 4pt); the docked composer collapses to the content height. */
+   line + 4pt). A docked composer rests at three lines and folds to one. */
 .hero .input {
   min-height: 52px;
+}
+
+.root:not(.hero) .input {
+  min-height: calc(4px + 3 * (24px + var(--dsh-content-font-delta, 0px)));
+}
+
+.root:not(.hero) .card[data-composer-collapsed] .scroll {
+  max-height: calc(4px + (24px + var(--dsh-content-font-delta, 0px)));
+}
+
+.root:not(.hero) .card[data-composer-collapsed] .input {
+  min-height: calc(4px + (24px + var(--dsh-content-font-delta, 0px)));
 }
 
 /* The hero's 52px floor fits two lines, so its placeholder clamps at two
@@ -330,6 +342,26 @@
 }
 
 /* The attachment and send controls share a diameter and vertical center. */
+.fold {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 999px;
+  corner-shape: round;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .fold:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
 .add {
   display: grid;
   place-items: center;

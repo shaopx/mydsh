@@ -2207,6 +2207,17 @@ describe('command launcher chrome and control seats', () => {
     expect(attachmentOwner(live.slotCalls).canAcceptDrop).toBe(true)
   })
 
+  it('folds the docked composer from three lines to one and back', () => {
+    const { view } = bench()
+    const card = view.container.querySelector('[data-composer-card]')
+    expect(card?.hasAttribute('data-composer-collapsed')).toBe(false)
+    fireEvent.click(view.getByRole('button', { name: '收起输入框' }))
+    expect(card?.hasAttribute('data-composer-collapsed')).toBe(true)
+    expect(view.getByRole('button', { name: '展开输入框' }).getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(view.getByRole('button', { name: '展开输入框' }))
+    expect(card?.hasAttribute('data-composer-collapsed')).toBe(false)
+  })
+
   it('disabled locks the command launcher while running does not', () => {
     const { view } = bench({ disabled: true })
     expect((view.getByLabelText('添加文件或调用指令') as HTMLButtonElement).disabled).toBe(true)

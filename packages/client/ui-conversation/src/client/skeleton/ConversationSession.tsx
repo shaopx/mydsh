@@ -137,7 +137,12 @@ export function ConversationSessionHeader({
       ...tabs.filter(tab => tab.id === FIXED_VIEW_ID),
       ...tabs.filter(tab => tab.id !== FIXED_VIEW_ID && !unpinned.includes(tab.id)),
     ]
-    const visibleTabs = hasEntryActions ? preferred.slice(0, visibleViewLimit) : preferred
+    // Chat and trajectory stay beside the title. The width budget only folds later views into More.
+    const primary = preferred.filter(tab => tab.id === FIXED_VIEW_ID || tab.id === 'trajectory')
+    const rest = preferred.filter(tab => tab.id !== FIXED_VIEW_ID && tab.id !== 'trajectory')
+    const visibleTabs = hasEntryActions
+      ? [...primary, ...rest.slice(0, Math.max(0, visibleViewLimit - primary.length))]
+      : preferred
     const visibleIds = new Set(visibleTabs.map(tab => tab.id))
     return { visibleTabs, moreTabs: tabs.filter(tab => !visibleIds.has(tab.id)) }
   }, [tabs, unpinned, hasEntryActions, visibleViewLimit])
