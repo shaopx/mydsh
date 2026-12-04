@@ -1,5 +1,8 @@
 - navigation "Session hierarchy": Seeded turn
-- text: Minimal mode
+- tablist:
+  - tab "Chat" [selected]
+  - tab "Trajectory"
+- button "More conversation views"
 - button "Session panel"
 - button "More actions"
 - button "Open right sidebar"

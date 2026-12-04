@@ -14,19 +14,16 @@
   isolation: isolate;
 }
 
-/* 76px with its rule: the height of the Sidebar's tab strip and header row
-   (ui-dockkit `.tabStrip` 38px + the pane header's 38px), so the two rules
-   meet at the column edge. The rows add up to it — 10px top inset, the 30px
-   title row, the tab strip's 10px margin, and a 25px view row. When the views
-   and the More launcher do not fit on one row, the row wraps and the header
-   grows past 76px. */
+/* One 40px row. The title stops at its max width, and the view tabs sit
+   immediately to its right so conversation and trace stay one switch. */
 .header {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
   flex: none;
   box-sizing: border-box;
-  min-height: 76px;
-  padding: 10px 28px 0 20px;
+  min-height: 40px;
+  padding: 4px 28px 4px 20px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
 }
 
@@ -90,7 +87,8 @@
    keeps the cluster from becoming a scroll container that focus could scroll. */
 .titleCluster {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
+  max-width: 280px;
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -186,7 +184,7 @@
   flex: none;
   align-items: center;
   gap: 8px;
-  margin-left: 20px;
+  margin-left: auto;
 }
 
 .headerUtilities:empty {
@@ -221,19 +219,24 @@
   display: none;
 }
 
-/* The tab row sits above the header paint so the active bar covers its rule. */
+.headerUtilities:empty + .headerCorner {
+  margin-left: auto;
+}
+
+/* The view switch sits on the title row, immediately after the title. */
 .tabs {
-  grid-column: 1 / -1;
   position: relative;
   z-index: 1;
   display: flex;
-  gap: 16px 20px;
-  width: 100%;
+  flex: none;
+  gap: 8px;
+  width: auto;
   min-width: 0;
   box-sizing: border-box;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  margin-top: 10px;
+  align-items: center;
+  flex-wrap: nowrap;
+  margin-top: 0;
+  margin-left: 12px;
   padding-left: 8px;
 }
 
@@ -245,26 +248,21 @@
 
 .viewTabs {
   display: flex;
-  flex-wrap: wrap;
-  gap: 32px;
+  flex-wrap: nowrap;
+  gap: 16px;
   min-width: 0;
-  min-height: 25px;
+  min-height: 28px;
 }
 
-/* The 16px text line retains 9px below it. The press target extends 10px
-   above the text into the strip's top margin and 10px to each side, matching
-   the inline padding of the Sidebar tab chips (ui-dockkit `.tab`); negative
-   margins keep the layout box at its 25px row and text width. The active bar
-   spans the text and reaches 1px past the tab box to sit over the header
-   rule. */
+/* A 28px press target beside the title. The active bar sits under the label. */
 .tab {
-  --dsh-tab-hit-inline: 10px;
+  --dsh-tab-hit-inline: 8px;
 
   position: relative;
   box-sizing: border-box;
-  min-height: 35px;
-  margin: -10px calc(-1 * var(--dsh-tab-hit-inline)) 0;
-  padding: 10px var(--dsh-tab-hit-inline) 9px;
+  min-height: 28px;
+  margin: 0;
+  padding: 4px var(--dsh-tab-hit-inline);
   border: none;
   background: transparent;
   font-size: 13px;
@@ -278,7 +276,7 @@
   content: '';
   position: absolute;
   right: var(--dsh-tab-hit-inline);
-  bottom: -1px;
+  bottom: 0;
   left: var(--dsh-tab-hit-inline);
   height: 2px;
   border-radius: 2px;
@@ -304,7 +302,7 @@
 .viewsMore {
   width: 22px;
   height: 22px;
-  margin-top: -3px;
+  margin-top: 0;
   padding: 0;
   color: var(--dsw-alias-label-secondary);
 }

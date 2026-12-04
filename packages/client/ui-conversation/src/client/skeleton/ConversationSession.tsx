@@ -206,6 +206,39 @@ export function ConversationSessionHeader({
                 {renderSlot('conversation.session.header.actions', {})}
               </div>
             </div>
+            {showTabs && (
+              // data-conversation-tabs: marks the tab strip, which the window-chrome
+              // geometry and the browser coverage lane anchor on.
+              <div ref={tabRow} className={css.tabs}>
+                <div className={css.viewTabs} role="tablist" data-conversation-tabs="">
+                  {visibleTabs.map(viewTab => (
+                    <button
+                      key={viewTab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={viewTab.id === active?.id}
+                      className={clsx(css.tab, viewTab.id === active?.id && css.tabActive)}
+                      onClick={() => { selectView(viewTab.id) }}
+                    >
+                      <ViewTabLabel label={viewTab.label} />
+                    </button>
+                  ))}
+                </div>
+                {hasEntryActions && (
+                  <ViewsMoreMenu
+                    label={t('session.moreViews')}
+                    current={currentInMore}
+                    entries={moreTabs.map(viewTab => ({
+                      id: viewTab.id, label: viewTab.label,
+                      pinned: !unpinned.includes(viewTab.id), active: viewTab.id === active?.id,
+                    }))}
+                    onOpen={selectView}
+                    onPinnedChange={setPinned}
+                    renderSlot={renderSlot}
+                  />
+                )}
+              </div>
+            )}
             <div className={css.headerUtilities}>
               {renderSlot('conversation.session.header.utilities', {})}
               {renderFactorySlot('contextMenu.button', {
@@ -219,39 +252,6 @@ export function ConversationSessionHeader({
           {renderSlot('conversation.session.header.corner', {})}
         </div>
       </div>
-      {showTabs && (
-        // data-conversation-tabs: marks the tab strip, which the window-chrome
-        // geometry and the browser coverage lane anchor on.
-        <div ref={tabRow} className={css.tabs}>
-          <div className={css.viewTabs} role="tablist" data-conversation-tabs="">
-            {visibleTabs.map(viewTab => (
-              <button
-                key={viewTab.id}
-                type="button"
-                role="tab"
-                aria-selected={viewTab.id === active?.id}
-                className={clsx(css.tab, viewTab.id === active?.id && css.tabActive)}
-                onClick={() => { selectView(viewTab.id) }}
-              >
-                <ViewTabLabel label={viewTab.label} />
-              </button>
-            ))}
-          </div>
-          {hasEntryActions && (
-            <ViewsMoreMenu
-              label={t('session.moreViews')}
-              current={currentInMore}
-              entries={moreTabs.map(viewTab => ({
-                id: viewTab.id, label: viewTab.label,
-                pinned: !unpinned.includes(viewTab.id), active: viewTab.id === active?.id,
-              }))}
-              onOpen={selectView}
-              onPinnedChange={setPinned}
-              renderSlot={renderSlot}
-            />
-          )}
-        </div>
-      )}
     </>
   )
 }

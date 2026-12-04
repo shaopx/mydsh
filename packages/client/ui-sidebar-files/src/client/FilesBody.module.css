@@ -158,7 +158,7 @@
 
 /* The page's 38px row flush under the pane's strip: the root's path, then
    reload and the directory actions. With the strip's 38px above, its rule lies where the conversation header's does
-   (ui-conversation ConversationRoot `.header`, 76px with the same rule).
+   (the conversation header is its own 40px row and no longer shares this line).
    Without a handoff, the final icon shares the upper collapse control’s column. */
 .header {
   display: flex;
