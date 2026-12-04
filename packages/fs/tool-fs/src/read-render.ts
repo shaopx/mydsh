@@ -98,7 +98,7 @@ function stripCarriageReturn(line: string): string {
 }
 
 function finish(acc: WindowAccumulator, request: ReadWindow, displayPath: string): WindowResult {
-  if (!acc.truncatedByBytes && request.offset > acc.totalLines && !(acc.totalLines === 0 && request.offset === 1)) {
+  if (request.offset > acc.totalLines + 1) {
     throw new FsError(`offset ${request.offset} is out of range for "${displayPath}" (${acc.totalLines} lines)`, 'FS_NOT_FOUND')
   }
   return { lines: acc.lines, totalLines: acc.totalLines, truncatedByBytes: acc.truncatedByBytes }
@@ -107,7 +107,7 @@ function finish(acc: WindowAccumulator, request: ReadWindow, displayPath: string
 /**
  * Build one window from streamed or whole-file chunks, enforcing line and byte caps while still
  * scanning to an exact total line count, and throwing `FS_NOT_FOUND` when the requested offset is
- * past EOF.
+ * beyond the empty page at totalLines + 1.
  * @param chunks - decoded text chunks in file order; chunk boundaries carry no meaning. A kept line
  *   that is a whole chunk is returned as that chunk, so a chunk must not be a substring of a larger string.
  * @param request - the resolved window; the caller has already applied its defaults and caps.

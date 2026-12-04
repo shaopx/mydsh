@@ -160,7 +160,10 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps): void {
       // Record the present observation (a no-op when no policy plugin listens). The
       // read already succeeded; an fs/observed listener is contractually a
       // synchronous, side-effect-only recorder.
-      ctx.emit('fs/observed', target, { kind: 'present', version: info.version }, exec)
+      // An EOF-only probe of a nonempty file did not inspect its current contents.
+      if (window.totalLines === 0 || input.offset <= window.totalLines) {
+        ctx.emit('fs/observed', target, { kind: 'present', version: info.version }, exec)
+      }
       return outcome
     },
     // Result-time display: a `read` card carrying the structured line window a

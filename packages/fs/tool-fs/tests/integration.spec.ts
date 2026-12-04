@@ -157,6 +157,17 @@ describe('guarded deployment (with dsh-fs-observation-policy)', () => {
       expect(result.error).toMatchObject({ info: { code: 'FS_NOT_TEXT' } })
     })
 
+    it.each([2202, 2254])('returns an empty EOF page after line %i without authorizing edits', async (total) => {
+      await writeFile(join(dir, '分析.sql'), 'SELECT 1;\r\n'.repeat(total))
+      const result = await call('read', { file_path: '分析.sql', offset: total + 1 })
+      expect(result.isError).toBe(false)
+      expect(text(result)).toContain(`<content>\n(End of file - total ${total} lines)\n</content>`)
+      const write = await call('write', { file_path: '分析.sql', content: 'changed' })
+      expect(write.error).toMatchObject({ info: { code: 'FS_NOT_OBSERVED' } })
+      const invalid = await call('read', { file_path: '分析.sql', offset: total + 2 })
+      expect(invalid.isError).toBe(true)
+    })
+
     it('paginates a multi-line file with offset/limit', async () => {
       await writeFile(join(dir, 'a.txt'), 'one\ntwo\nthree\nfour')
       const result = await call('read', { file_path: 'a.txt', offset: 2, limit: 2 })
