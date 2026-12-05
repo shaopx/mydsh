@@ -85,13 +85,7 @@ export function apply(ctx: ClientContext): void {
   }
   ctx.effect(() => ctx.shortcuts.register({
     id: 'workspace.openLocal' as ShortcutCommandId, label: () => t('open.tooltip'), aliases: ['open workspace locally', 'open in app'],
-    defaults: {
-      'desktop:macos': { code: 'KeyO', modifiers: ['primary', 'alt'] },
-      'desktop:windows': { code: 'KeyO', modifiers: ['primary', 'alt'] },
-      'desktop:linux': { code: 'KeyO', modifiers: ['primary', 'alt'] },
-      'web:macos': { code: 'KeyO', modifiers: ['primary', 'shift'] },
-      'web:windows': { code: 'KeyO', modifiers: ['primary', 'shift'] },
-    },
+    defaults: {},
     regions: ['page', 'editable'], modals: [],
     resolve: () => {
       if (controller.operation.getSnapshot().phase === 'busy') return { status: 'blocked', reason: t('shortcut.busy') }

@@ -432,49 +432,58 @@ describe('sidebar keyboard commands', () => {
     pending.run()
     expect(closeWindow).toHaveBeenCalledOnce()
   })
-  it.each(['macos', 'windows'] as const)('uses the effective %s binding, blocks collapsed splits and consumes repeats', (platform) => {
+  it.each(['macos', 'windows'] as const)('runs sidebar commands without a default key on %s', (platform) => {
     const h = harness()
     const registry = new ShortcutRegistry('desktop', platform)
-    releases.push(registerSidebarShortcuts({ register: command => registry.register(command),
-      runtime: registry.runtime }, h.controller, makeTranslate(en), vi.fn()))
-    const consume = vi.fn()
+    const commands = new Map<string, ShortcutCommand>()
+    releases.push(registerSidebarShortcuts({ register: (command) => {
+      commands.set(command.id, command)
+      return registry.register(command)
+    }, runtime: registry.runtime }, h.controller, makeTranslate(en), vi.fn()))
+    const run = (id: string, context: { target: Element | null; region: 'editable'; modal: string | null }) => {
+      const resolution = commands.get(id)!.resolve(context)
+      if (resolution.status === 'handled') resolution.run()
+      return resolution
+    }
     const gesture = { code: 'KeyB', meta: platform === 'macos', control: platform === 'windows', alt: true,
       shift: false, repeat: false, composing: false, defaultPrevented: false }
     const context = { target: null, region: 'editable' as const, modal: null }
-    expect(registry.dispatch(gesture, context, consume).status).toBe('handled')
+    expect(registry.dispatch(gesture, context, vi.fn()).status).toBe('pass')
+    expect(run('sidebar.right.toggle', context).status).toBe('handled')
     expect(h.layout().expanded).toBe(false)
-    expect(registry.dispatch({ ...gesture, code: 'Backslash', alt: false }, context, consume).status).toBe('blocked')
-    expect(registry.dispatch({ ...gesture, repeat: true }, context, consume).status).toBe('handled')
-    expect(h.layout().expanded).toBe(false)
-    registry.dispatch(gesture, context, consume)
+    expect(run('pane.split', context).status).toBe('blocked')
+    expect(run('sidebar.right.toggle', context).status).toBe('handled')
     expect(h.layout().expanded).toBe(true)
-    expect(registry.dispatch({ ...gesture, code: 'Enter' }, context, consume).status).toBe('blocked')
+    expect(run('pane.fullscreen.toggle', context).status).toBe('blocked')
     expect(h.layout().mode).toBe('push')
     const focused = { ...context, target: h.paneElement() }
-    registry.dispatch({ ...gesture, code: 'Enter' }, focused, consume)
+    expect(run('pane.fullscreen.toggle', focused).status).toBe('handled')
     expect(h.layout().mode).toBe('fullscreen')
-    registry.dispatch({ ...gesture, code: 'Enter' }, { ...focused, modal: 'settings' }, consume)
+    expect(run('pane.fullscreen.toggle', { ...focused, modal: 'settings' }).status).toBe('handled')
     expect(h.layout().mode).toBe('push')
-    registry.dispatch({ ...gesture, code: 'Enter', composing: true }, focused, consume)
-    expect(h.layout().mode).toBe('push')
-    registry.dispatch({ ...gesture, code: 'Enter' }, focused, consume)
+    expect(run('pane.fullscreen.toggle', focused).status).toBe('handled')
     expect(h.layout().mode).toBe('fullscreen')
   })
 
   it('toggles the current Session while a collapsed pane still owns DOM focus', () => {
     const h = harness()
-    const registry = new ShortcutRegistry('desktop', 'windows')
-    releases.push(registerSidebarShortcuts({ register: command => registry.register(command),
-      runtime: registry.runtime }, h.controller, makeTranslate(en), vi.fn()))
+    const commands = new Map<string, ShortcutCommand>()
+    releases.push(registerSidebarShortcuts({ runtime: 'desktop', register: (command) => {
+      commands.set(command.id, command)
+      return () => { commands.delete(command.id) }
+    } }, h.controller, makeTranslate(en), vi.fn()))
     const pane = h.paneElement()
     pane.focus()
     const context = { target: pane, region: 'page' as const, modal: null }
-    const gesture = { code: 'KeyB', control: true, meta: false, alt: true, shift: false,
-      repeat: false, composing: false, defaultPrevented: false }
-    expect(registry.dispatch(gesture, context, vi.fn()).status).toBe('handled')
+    const toggle = () => {
+      const resolution = commands.get('sidebar.right.toggle')!.resolve(context)
+      expect(resolution.status).toBe('handled')
+      if (resolution.status === 'handled') resolution.run()
+    }
+    toggle()
     expect(h.layout().expanded).toBe(false)
     expect(document.activeElement).toBe(pane)
-    expect(registry.dispatch(gesture, context, vi.fn()).status).toBe('handled')
+    toggle()
     expect(h.layout().expanded).toBe(true)
   })
 
@@ -517,11 +526,7 @@ describe('sidebar keyboard commands', () => {
     expect(fullscreen.resolve({ ...context, target: floated })).toMatchObject({ status: 'blocked', reason: en['command.float'] })
   })
 
-  it.each([
-    { platform: 'macos', keys: ['Shift+Meta+B', 'Meta+\\', 'Alt+Meta+Enter', 'Alt+Meta+W', undefined] },
-    { platform: 'windows', keys: ['Control+Shift+B', 'Control+\\', 'Control+Alt+Enter', 'Control+Alt+W', 'Control+Alt+R'] },
-    { platform: 'linux', keys: [undefined, undefined, undefined, undefined, undefined] },
-  ] as const)('publishes the Web defaults and unbound commands on $platform', ({ platform, keys }) => {
+  it.each(['macos', 'windows', 'linux'] as const)('publishes sidebar commands without a default key on $platform', (platform) => {
     const h = harness()
     const registry = new ShortcutRegistry('web', platform)
     releases.push(registerSidebarShortcuts({ register: command => registry.register(command),
@@ -529,7 +534,7 @@ describe('sidebar keyboard commands', () => {
     expect(registry.catalog.getSnapshot().map(row => row.id)).toEqual([
       'sidebar.right.toggle', 'pane.split', 'pane.fullscreen.toggle', 'page.close', 'page.refresh',
     ])
-    expect(registry.catalog.getSnapshot().map(row => row.aria)).toEqual(keys)
+    expect(registry.catalog.getSnapshot().every(row => row.binding === null && row.aria === undefined)).toBe(true)
   })
 })
 
@@ -540,16 +545,15 @@ describe('page close and refresh', () => {
     const registry = new ShortcutRegistry('desktop', platform)
     const closeWindow = vi.fn()
     releases.push(registerSidebarShortcuts({ register: command => registry.register(command), runtime: 'desktop' }, h.controller, makeTranslate(en), closeWindow))
-    const gesture = { code: 'KeyW', meta: platform === 'macos', control: platform === 'windows', alt: false,
-      shift: false, repeat: false, composing: false, defaultPrevented: false }
+    const close = (target: Element) => { registry.invoke('page.close' as ShortcutCommandId, { target, region: 'page', modal: null }) }
     const first = Object.values(h.layout().tabs)[0]!
     const element = h.tabElement(first.id)
-    registry.dispatch(gesture, { target: element, region: 'page', modal: null }, vi.fn())
+    close(element)
     element.remove()
     expect(Object.values(h.layout().tabs)).toHaveLength(1)
     const remaining = Object.values(h.layout().tabs)[0]!
     expect(remaining.kind).toBe('guide')
-    registry.dispatch(gesture, { target: h.tabElement(remaining.id), region: 'page', modal: null }, vi.fn())
+    close(h.tabElement(remaining.id))
     expect(closeWindow).not.toHaveBeenCalled()
     expect(h.layout().expanded).toBe(false)
     expect(h.layout().tabs[remaining.id]).toBeDefined()
@@ -558,35 +562,41 @@ describe('page close and refresh', () => {
   it.each(['macos', 'windows'] as const)('refreshes and closes the focused occurrence on %s without closing behind a modal', (platform) => {
     const h = harness()
     const registry = new ShortcutRegistry('desktop', platform)
+    const commands = new Map<string, ShortcutCommand>()
     const closeWindow = vi.fn()
-    releases.push(registerSidebarShortcuts({ register: command => registry.register(command), runtime: 'desktop' }, h.controller, makeTranslate(en), closeWindow))
+    releases.push(registerSidebarShortcuts({ register: (command) => {
+      commands.set(command.id, command)
+      return registry.register(command)
+    }, runtime: 'desktop' }, h.controller, makeTranslate(en), closeWindow))
     h.controller.openTab('files')
     const files = h.controller.active()!.id
     const element = h.tabElement(files)
     const occurrence = h.controller.tabDomain.occurrence(SESSION, { id: files })
     const refresh = vi.fn()
     const release = occurrence.tabActions.bindCommands({ refresh })
-    const gesture = { code: 'KeyR', meta: platform === 'macos', control: platform === 'windows', alt: false,
-      shift: false, repeat: false, composing: false, defaultPrevented: false }
-    const context = { target: element, region: 'page' as const, modal: null }
-    const consume = vi.fn()
-    registry.dispatch(gesture, context, consume)
-    registry.dispatch({ ...gesture, repeat: true }, context, consume)
-    expect(refresh).toHaveBeenCalledTimes(1)
-    expect(consume).toHaveBeenCalledTimes(2)
+    const context: { target: Element | null; region: 'page' | 'terminal'; modal: string | null } = {
+      target: element, region: 'page', modal: null,
+    }
+    const run = (id: string, next = context) => {
+      const resolution = commands.get(id)!.resolve(next)
+      if (resolution.status === 'handled') resolution.run()
+      return resolution
+    }
+    expect(run('page.refresh').status).toBe('handled')
+    expect(refresh).toHaveBeenCalledOnce()
     release()
-    expect(registry.dispatch(gesture, context, consume).status).toBe('blocked')
-    expect(registry.dispatch(gesture, { ...context, modal: 'settings' }, consume)).toMatchObject({ status: 'blocked', reason: en['command.noRefresh'] })
+    expect(run('page.refresh')).toMatchObject({ status: 'blocked', reason: en['command.noRefresh'] })
+    expect(run('page.refresh', { ...context, modal: 'settings' })).toMatchObject({ status: 'blocked', reason: en['command.noRefresh'] })
     expect(h.layout().tabs[files]).toBeDefined()
-    expect(registry.dispatch(gesture, { ...context, region: 'terminal' }, consume).status).toBe('blocked')
-    expect(registry.dispatch({ ...gesture, code: 'KeyW' }, { ...context, region: 'terminal', modal: 'settings' }, consume).status).toBe('handled')
+    expect(run('page.refresh', { ...context, region: 'terminal' })).toMatchObject({ status: 'blocked', reason: en['command.noRefresh'] })
+    expect(run('page.close', { ...context, region: 'terminal', modal: 'settings' }).status).toBe('handled')
     expect(h.layout().tabs[files]).toBeDefined()
-    registry.dispatch({ ...gesture, code: 'KeyW' }, { ...context, region: 'terminal' }, consume)
+    expect(run('page.close', { ...context, region: 'terminal' }).status).toBe('handled')
     expect(h.layout().tabs[files]).toBeUndefined()
     expect(occurrence.signal.aborted).toBe(true)
-    registry.dispatch({ ...gesture, code: 'KeyW' }, context, consume)
+    expect(run('page.close').status).toBe('blocked')
     expect(closeWindow).not.toHaveBeenCalled()
-    registry.dispatch({ ...gesture, code: 'KeyW' }, { ...context, target: null }, consume)
+    expect(run('page.close', { ...context, target: null }).status).toBe('handled')
     expect(closeWindow).toHaveBeenCalledTimes(1)
   })
 
@@ -599,10 +609,9 @@ describe('page close and refresh', () => {
     const context = { target: document.activeElement, region: 'page' as const, modal: 'settings' }
     const gesture = { code: 'KeyW', meta: platform === 'macos', control: platform !== 'macos', alt: false,
       shift: false, repeat: false, composing: false, defaultPrevented: false }
-    registry.dispatch({ ...gesture, composing: true }, context, vi.fn())
-    registry.dispatch({ ...gesture, repeat: true }, context, vi.fn())
-    expect(closeModal).not.toHaveBeenCalled()
     registry.dispatch(gesture, context, vi.fn())
+    expect(closeModal).not.toHaveBeenCalled()
+    registry.invoke('page.close' as ShortcutCommandId, context)
     expect(closeModal).toHaveBeenCalledTimes(1)
     registry.invoke('page.close' as ShortcutCommandId, context)
     expect(closeModal).toHaveBeenCalledTimes(2)
@@ -623,8 +632,9 @@ describe('page close and refresh', () => {
     const revision = registry.config.getSnapshot().revision
     deliver({ kind: 'keyboard', frameName: '', revision, code: 'KeyW', control: platform !== 'macos', alt: false, shift: false,
       meta: platform === 'macos', repeat: false })
+    expect(closeWindow).not.toHaveBeenCalled()
     deliver({ kind: 'menu', commandId: 'page.close' as ShortcutCommandId, revision })
-    expect(closeWindow).toHaveBeenCalledTimes(2)
+    expect(closeWindow).toHaveBeenCalledTimes(1)
     expect(closeModal).not.toHaveBeenCalled()
   })
 

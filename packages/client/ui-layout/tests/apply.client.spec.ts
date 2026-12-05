@@ -108,12 +108,12 @@ describe('ui-layout client apply', () => {
     const width = () => handle.create().getSnapshot().layoutInfo.sidebar
     const gesture = { code: 'KeyB', meta: true, control: false, alt: false, shift: false,
       repeat: false, composing: false, defaultPrevented: false }
-    const context = { region: 'editable' as const, target: null, modal: 'settings' }
+    const context = { region: 'editable' as const, target: null, modal: 'settings' as string | null }
     expect(registry.dispatch(gesture, context, vi.fn()).status).toBe('pass')
     expect(width()).toBe(280)
-    expect(registry.dispatch(gesture, { ...context, modal: null }, vi.fn()).status).toBe('handled')
+    registry.invoke(command.id, { ...context, modal: null })
     expect(width()).toBe(0)
-    expect(registry.dispatch(gesture, { ...context, modal: 'sidebar' }, vi.fn()).status).toBe('handled')
+    registry.invoke(command.id, { ...context, modal: 'sidebar' })
     expect(width()).toBe(280)
   })
 

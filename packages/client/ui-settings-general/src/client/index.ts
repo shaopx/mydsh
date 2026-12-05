@@ -251,13 +251,7 @@ export function apply(ctx: ClientContext): void {
       const shellStore: typeof shellHandle = { ...shellHandle, create: () => shellInstance }
       const disposeCommand = ctx.shortcuts.register({
         id: 'settings.open' as ShortcutCommandId, label: () => t('shortcut.open'), aliases: ['settings', 'preferences'],
-        defaults: {
-          'desktop:macos': { code: 'Comma', modifiers: ['primary'] },
-          'desktop:windows': { code: 'Comma', modifiers: ['primary'] },
-          'desktop:linux': { code: 'Comma', modifiers: ['primary'] },
-          'web:macos': { code: 'Comma', modifiers: ['primary', 'alt'] },
-          'web:windows': { code: 'Comma', modifiers: ['primary', 'alt'] },
-        },
+        defaults: {},
         regions: ['page', 'editable', 'terminal'], modals: ['settings'],
         resolve: ({ modal }) => {
           if (modal !== null && modal !== 'settings') return { status: 'blocked', reason: 'modal' }

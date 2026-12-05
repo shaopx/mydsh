@@ -5,7 +5,8 @@ import { act, cleanup, render } from '@testing-library/react'
 import { createClientTest, webApp } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/index.ts'
 import { Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
-import type { DesktopKeyboardApi, DesktopShortcutInput, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/protocol'
+import type { DesktopKeyboardApi, DesktopShortcutInput, DesktopShortcutsApi, ShortcutCommandId,
+  ShortcutConfigSnapshot, ShortcutDefinition, ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import type { createSettingsShellStore } from '../../ui-settings-general/src/client/shell-store.ts'
 import type { createLayoutStore } from '../../ui-layout/src/client/stores.ts'
 import type { ReferenceInjected } from '../src/client/Reference.tsx'
@@ -35,7 +36,13 @@ describe('assembled shortcut command owners', () => {
     const ownerIds = ['settings.open', 'shortcuts.open', 'sidebar.left.toggle']
     const ownedRows = () => shortcuts.catalog.getSnapshot().filter(row => ownerIds.includes(row.id))
     expect(ownedRows().map(row => row.id).sort()).toEqual(ownerIds)
+    expect(ownedRows().every(row => row.keys.length === 0)).toBe(true)
+    const assigned = await shortcuts.edit({ type: 'set', id: 'shortcuts.open' as ShortcutCommandId,
+      binding: { code: 'Slash', modifiers: ['primary'] } }, shortcuts.config.getSnapshot().revision)
+    expect(assigned.status).toBe('saved')
     expect(ownedRows().filter(row => row.keys.length > 0).map(row => row.id)).toEqual(['shortcuts.open'])
+    await shortcuts.edit({ type: 'reset', id: 'shortcuts.open' as ShortcutCommandId }, shortcuts.config.getSnapshot().revision)
+    expect(ownedRows().every(row => row.keys.length === 0)).toBe(true)
     const conversationIds = ['fixed.send', 'fixed.newline', 'fixed.complementary', 'fixed.slash', 'fixed.mention', 'response.stop']
     const fixedIds = () => shortcuts.fixedCatalog.getSnapshot().map(row => row.id)
     expect(fixedIds()).toEqual(expect.arrayContaining(conversationIds))
@@ -59,7 +66,23 @@ describe('assembled shortcut command owners', () => {
       subscribe: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
       closeWindow: async () => {},
     }
-    Object.defineProperty(window, 'dshDesktop', { configurable: true, value: { keyboard } })
+    const revision = 'commands-spec' as ShortcutRevision
+    const config: ShortcutConfigSnapshot = {
+      revision, sequence: 0,
+      document: { schemaVersion: 2, profiles: { 'desktop:macos': {
+        'settings.open': { code: 'Comma', modifiers: ['primary'] },
+        'shortcuts.open': { code: 'Slash', modifiers: ['primary'] },
+        'sidebar.left.toggle': { code: 'KeyB', modifiers: ['primary'] },
+      } } },
+      status: 'ready', error: null, usingDefaults: false,
+    }
+    const shortcutsBridge: DesktopShortcutsApi = {
+      get: async (_definitions: readonly ShortcutDefinition[]) => config,
+      edit: async () => ({ status: 'saved', snapshot: config }),
+      subscribe: () => () => {},
+      recording: async () => {},
+    }
+    Object.defineProperty(window, 'dshDesktop', { configurable: true, value: { keyboard, shortcuts: shortcutsBridge } })
     document.documentElement.dataset.platform = 'darwin'
     const modal = document.createElement('div')
     modal.setAttribute('role', 'dialog')
@@ -93,6 +116,7 @@ describe('assembled shortcut command owners', () => {
           frameName: '', code, control: false, alt: false, shift: false, meta: true, repeat })
       })
     }
+    await vi.waitFor(() => { expect(shortcuts.config.getSnapshot().status).toBe('ready') })
     press('Comma')
     expect(settings.getSnapshot().open).toBe(true)
     const opened = settings.getSnapshot()

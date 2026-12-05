@@ -70,14 +70,7 @@ export function registerInspectorPage(ctx: Context, sourceId: InspectorSourceId)
     }
     yield ctx.shortcuts.register({
       id: ID, label: () => t('toggle'), aliases: ['inspector', 'nodejs', 'devtools'],
-      defaults: {
-        'desktop:macos': { code: 'Period', modifiers: ['primary', 'shift'] },
-        'desktop:windows': { code: 'Period', modifiers: ['primary', 'shift'] },
-        'desktop:linux': { code: 'Period', modifiers: ['primary', 'shift'] },
-        'web:macos': { code: 'Period', modifiers: ['primary', 'shift'] },
-        'web:windows': { code: 'Period', modifiers: ['primary', 'shift'] },
-        'web:linux': { code: 'Period', modifiers: ['primary', 'shift'] },
-      },
+      defaults: {},
       regions: ['page', 'editable', 'terminal'], modals: [],
       resolve: ({ target }) => ({ status: 'handled', run: () => {
         if (panel.getSnapshot() === 'visible') close()

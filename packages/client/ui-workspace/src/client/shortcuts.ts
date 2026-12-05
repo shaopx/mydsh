@@ -70,32 +70,28 @@ export function installWorkspaceShortcuts(
   const addReason = () => ctx.slots.entries('sidebar.workspaces.directoryFlow').length === 0
     ? t('shortcut.noPicker')
     : controls.state.getSnapshot().directoryBusy ? t('shortcut.directoryBusy') : null
-  const register = (id: string, label: () => string, aliases: string[], code: string,
-    modifiers: ('primary' | 'alt' | 'shift')[], webModifiers: ('primary' | 'alt' | 'shift')[], resolve: ShortcutCommand['resolve']): void => {
+  const register = (id: string, label: () => string, aliases: string[], resolve: ShortcutCommand['resolve']): void => {
     ctx.effect(() => ctx.shortcuts.register({
-      id: id as ShortcutCommandId, label, aliases, defaults: {
-        'desktop:macos': { code, modifiers }, 'desktop:windows': { code, modifiers }, 'desktop:linux': { code, modifiers },
-        'web:macos': { code, modifiers: webModifiers }, 'web:windows': { code, modifiers: webModifiers },
-      },
+      id: id as ShortcutCommandId, label, aliases, defaults: {},
       regions: ['page', 'editable'], modals: ['sidebar'], resolve,
     }), `ui-workspace: ${id}`)
   }
-  register('session.new', () => t('session.new'), ['new session', 'new chat'], 'KeyN', ['primary'], ['primary', 'alt'],
+  register('session.new', () => t('session.new'), ['new session', 'new chat'],
     () => ({ status: 'handled', run: () => { navigation.startSession() } }))
-  register('session.search', () => t('search.sessions.aria'), ['search sessions'], 'KeyK', ['primary'], ['primary', 'alt'],
+  register('session.search', () => t('search.sessions.aria'), ['search sessions'],
     () => ({ status: 'handled', run: controls.search }))
-  register('workspace.add', () => t('workspace.add'), ['add workspace', 'open folder'], 'KeyO', ['primary'], ['primary', 'alt'],
+  register('workspace.add', () => t('workspace.add'), ['add workspace', 'open folder'],
     () => {
       const reason = addReason()
       return reason === null ? { status: 'handled', run: controls.add } : { status: 'blocked', reason }
     })
-  register('session.rename', () => t('rename.session.title'), ['rename session'], 'KeyG', ['primary', 'alt'], ['primary', 'alt'], (context) => {
+  register('session.rename', () => t('rename.session.title'), ['rename session'], (context) => {
     const target = current()
     return target === undefined || target.blank || (context.modal !== null && context.modal !== 'sidebar') || ctx.layout.panelInfo.getSnapshot().activePanelId !== null
       ? { status: 'blocked', reason: t('shortcut.noSession') }
       : { status: 'handled', run: () => { controls.rename(target.id, target.title?.trim() ?? '') } }
   })
-  register('session.fork', () => t('menu.fork'), ['fork session'], 'KeyF', ['primary', 'alt'], ['primary', 'shift'], () => {
+  register('session.fork', () => t('menu.fork'), ['fork session'], () => {
     const target = current()
     if (target === undefined) return { status: 'blocked', reason: t('shortcut.noSession') }
     if (target.blank) return { status: 'blocked', reason: t('shortcut.noCompletedTurn') }
@@ -110,7 +106,7 @@ export function installWorkspaceShortcuts(
       })
     } }
   })
-  register('session.archive', () => t('menu.archiveSession'), ['archive session'], 'KeyA', ['primary', 'shift'], ['primary', 'alt'], () => {
+  register('session.archive', () => t('menu.archiveSession'), ['archive session'], () => {
     const target = current()
     return target === undefined ? { status: 'blocked', reason: t('shortcut.noSession') }
       : { status: 'handled', run: () => {
@@ -120,12 +116,7 @@ export function installWorkspaceShortcuts(
   ctx.effect(() => ctx.shortcuts.register({
     id: 'session.toggleRead' as ShortcutCommandId,
     label: () => t('shortcut.toggleRead'), aliases: ['mark as read', 'mark as unread', 'toggle unread'],
-    defaults: {
-      'desktop:macos': { code: 'KeyU', modifiers: ['primary', 'shift'] },
-      'desktop:windows': { code: 'KeyU', modifiers: ['primary', 'shift'] },
-      'web:macos': { code: 'KeyU', modifiers: ['primary', 'shift'] },
-      'web:windows': { code: 'KeyU', modifiers: ['primary', 'shift'] },
-    },
+    defaults: {},
     regions: ['page', 'editable'], modals: [],
     resolve: (context) => {
       const target = current()

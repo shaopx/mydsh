@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /** Bottom Inspector lifetime and shortcuts through the production slot renderer. */
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { act } from '@testing-library/react'
 import { SlotTestRuntime, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import ShortcutsService from '@deepseek-ai/dsh-client-shortcuts/client'
-import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { ShortcutCommand, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { registerInspectorPage } from '../src/client/bottom/page.tsx'
 import { inspectorId } from '../src/shared/identity.ts'
 
@@ -28,10 +28,21 @@ async function setup() {
   await runtime.ctx.plugin(ShortcutsService, syncedConfig({})).await()
   await expect.poll(() => runtime.ctx.shortcuts.config.getSnapshot().status).toBe('ready')
   await runtime.declare({ 'shell.bottom': { kind: 'single', scope: 'root' } })
+  const commands = new Map<string, ShortcutCommand>()
+  const original = runtime.ctx.shortcuts.register.bind(runtime.ctx.shortcuts)
+  vi.spyOn(runtime.ctx.shortcuts, 'register').mockImplementation((command) => {
+    commands.set(command.id, command)
+    return original(command)
+  })
   const plugin = { inject: ['locale', 'shortcuts', 'slots'], apply: (ctx: typeof runtime.ctx) => { registerInspectorPage(ctx, sourceId) } }
   const provider = await runtime.mount(plugin)
   const body = runtime.renderSlot('shell.bottom', {})
-  return { runtime, locale, provider, body, plugin }
+  const toggle = (target: Element | null = document.activeElement) => {
+    const resolution = commands.get(ID)!.resolve({ region: 'page', modal: null, target })
+    expect(resolution.status).toBe('handled')
+    if (resolution.status === 'handled') act(() => { resolution.run() })
+  }
+  return { runtime, locale, provider, body, plugin, toggle }
 }
 
 function press(target: EventTarget = window, options: KeyboardEventInit = {}) {
@@ -42,14 +53,13 @@ function press(target: EventTarget = window, options: KeyboardEventInit = {}) {
   return event
 }
 
-it('opens on Mod+Shift+Period without a Session or Sidebar and retains the iframe while collapsed', async () => {
-  const { runtime, body } = await setup()
+it('opens from its command without a default key and retains the iframe while collapsed', async () => {
+  const { runtime, body, toggle } = await setup()
   expect(body.container.querySelector('iframe')).toBeNull()
-  expect(runtime.ctx.shortcuts.catalog.getSnapshot().find(row => row.id === ID)?.binding)
-    .toEqual({ code: 'Period', modifiers: ['control', 'shift'] })
-  expect(press(window, { ctrlKey: false }).defaultPrevented).toBe(false)
+  expect(runtime.ctx.shortcuts.catalog.getSnapshot().find(row => row.id === ID)?.binding).toBeNull()
+  expect(press().defaultPrevented).toBe(false)
   expect(body.container.querySelector('iframe')).toBeNull()
-  expect(press().defaultPrevented).toBe(true)
+  toggle()
   const frame = body.view.getByTitle('NodeJS inspector')
   expect(frame.getAttribute('src')).toBe('inspector/devtools/devtools_app.html?disableLocaleInfoBar=true&clientSourceId=client-page')
   expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer')
@@ -57,18 +67,18 @@ it('opens on Mod+Shift+Period without a Session or Sidebar and retains the ifram
   const close = body.view.getByRole('button', { name: 'Collapse' })
   expect(close.textContent).toBe('')
   expect(close.querySelector('svg')).not.toBeNull()
-  expect(press(window, { repeat: true }).defaultPrevented).toBe(true)
+  expect(press(window, { repeat: true }).defaultPrevented).toBe(false)
   expect(body.container.querySelector('section')?.hidden).toBe(false)
-  press()
+  toggle()
   expect(body.container.querySelector('section')?.hidden).toBe(true)
-  press()
+  toggle()
   expect(body.view.getByTitle('NodeJS inspector')).toBe(frame)
   expect(body.container.querySelector('section')?.hidden).toBe(false)
 })
 
 it('resizes with the owned pointer, bounds the height, and retains it across collapse', async () => {
-  const { body } = await setup()
-  press()
+  const { body, toggle } = await setup()
+  toggle()
   const panel = body.container.querySelector('section')!
   const frame = body.view.getByTitle('NodeJS inspector')
   const divider = body.view.getByRole('separator', { name: 'Resize NodeJS inspector panel' })
@@ -110,15 +120,15 @@ it('resizes with the owned pointer, bounds the height, and retains it across col
   pointer('lostpointercapture', 500)
   pointer('pointermove', 0)
   expect(height()).toBe(20)
-  press()
-  press()
+  toggle()
+  toggle()
   expect(height()).toBe(20)
   expect(body.view.getByTitle('NodeJS inspector')).toBe(frame)
 })
 
 it('resizes the horizontal divider with arrow keys and Home or End', async () => {
-  const { body } = await setup()
-  press()
+  const { body, toggle } = await setup()
+  toggle()
   const divider = body.view.getByRole('separator')
   expect(divider.getAttribute('aria-orientation')).toBe('horizontal')
   expect(divider.getAttribute('aria-controls')).toBe(body.container.querySelector('section')!.id)
@@ -130,44 +140,44 @@ it('resizes the horizontal divider with arrow keys and Home or End', async () =>
   expect(divider.getAttribute('aria-valuenow')).toBe('80')
 })
 
-it('routes frame input through the effective binding and restores opener focus', async () => {
+it('routes frame input through an assigned binding and restores opener focus', async () => {
   const { runtime, body } = await setup()
   const opener = document.createElement('input')
   document.body.append(opener)
   try {
     opener.focus()
-    press(opener)
-    const frame = body.view.getByTitle<HTMLIFrameElement>('NodeJS inspector')
-    const document = frame.contentDocument!
-    frame.focus()
-    expect(press(document).defaultPrevented).toBe(true)
-    expect(body.container.querySelector('section')?.hidden).toBe(true)
-    expect(opener.ownerDocument.activeElement).toBe(opener)
-    press(opener)
-    press(document, { isComposing: true })
-    expect(body.container.querySelector('section')?.hidden).toBe(false)
+    expect(press(opener).defaultPrevented).toBe(false)
+    expect(body.container.querySelector('iframe')).toBeNull()
     await act(async () => {
       const { revision } = runtime.ctx.shortcuts.config.getSnapshot()
       await runtime.ctx.shortcuts.edit({ type: 'set', id: ID, binding: { code: 'Comma', modifiers: ['primary', 'shift'] } }, revision)
     })
-    expect(press(document).defaultPrevented).toBe(false)
-    expect(body.container.querySelector('section')?.hidden).toBe(false)
-    expect(press(document, { code: 'Comma', key: '<', ctrlKey: true }).defaultPrevented).toBe(true)
+    expect(press(opener, { code: 'Comma', key: '<', ctrlKey: true }).defaultPrevented).toBe(true)
+    const frame = body.view.getByTitle<HTMLIFrameElement>('NodeJS inspector')
+    const frameDocument = frame.contentDocument!
+    frame.focus()
+    expect(press(frameDocument, { code: 'Comma', key: '<', ctrlKey: true }).defaultPrevented).toBe(true)
     expect(body.container.querySelector('section')?.hidden).toBe(true)
+    expect(opener.ownerDocument.activeElement).toBe(opener)
+    press(opener, { code: 'Comma', key: '<', ctrlKey: true })
+    press(frameDocument, { code: 'Comma', key: '<', ctrlKey: true, isComposing: true })
+    expect(body.container.querySelector('section')?.hidden).toBe(false)
+    expect(press(frameDocument).defaultPrevented).toBe(false)
   } finally { opener.remove() }
 })
 
-it('keeps modal arbitration and updates locale without replacing the iframe', async () => {
-  const { locale, body } = await setup()
+it('keeps a key from opening the panel and updates locale without replacing the iframe', async () => {
+  const { locale, body, toggle } = await setup()
   const modal = document.createElement('div')
   modal.setAttribute('role', 'dialog')
   modal.setAttribute('aria-modal', 'true')
   document.body.append(modal)
   try {
-    press()
+    expect(press().defaultPrevented).toBe(false)
     expect(body.container.querySelector('iframe')).toBeNull()
   } finally { modal.remove() }
-  press()
+  expect(press().defaultPrevented).toBe(false)
+  toggle()
   const frame = body.view.getByTitle('NodeJS inspector')
   act(() => { locale.setLocale('zh') })
   expect(body.view.getByTitle('NodeJS 诊断')).toBe(frame)
@@ -176,8 +186,8 @@ it('keeps modal arbitration and updates locale without replacing the iframe', as
 })
 
 it('removes the command and frame on unload and starts a fresh closed panel on reload', async () => {
-  const { runtime, locale, provider, body, plugin } = await setup()
-  press()
+  const { runtime, locale, provider, body, plugin, toggle } = await setup()
+  toggle()
   const frame = body.view.getByTitle('NodeJS inspector')
   await provider.dispose()
   expect(runtime.ctx.shortcuts.catalog.getSnapshot().find(row => row.id === ID)).toBeUndefined()
@@ -185,17 +195,17 @@ it('removes the command and frame on unload and starts a fresh closed panel on r
   expect(locale.bind('inspectorPanel')('frameTitle')).toBe('frameTitle')
   await runtime.mount(plugin)
   expect(body.container.querySelector('iframe')).toBeNull()
-  press()
+  toggle()
   expect(body.view.getByTitle('NodeJS inspector')).not.toBe(frame)
 })
 
 it('uses Japanese panel and shortcut labels through the production registration', async () => {
-  const { runtime, locale, body } = await setup()
+  const { runtime, locale, body, toggle } = await setup()
   act(() => {
     locale.addLanguage({ id: 'ja', label: '日本語', fallback: 'en' })
     locale.setLocale('ja')
   })
-  press()
+  toggle()
   expect(body.view.getByRole('button', { name: '折りたたむ' })).toBeTruthy()
   expect(body.view.getByTitle('NodeJS インスペクター')).toBeTruthy()
   expect(body.container.querySelector('section')?.getAttribute('aria-label')).toBe('NodeJS インスペクター')

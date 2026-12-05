@@ -2,7 +2,7 @@
 /** Browser type, Slot, locale, and HMR disposal through the real registries. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ShortcutRegistry } from '@deepseek-ai/dsh-client-shortcuts/src/client/registry.ts'
-import type { ShortcutCommand, ShortcutPlatform } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { ShortcutCommand, ShortcutCommandId, ShortcutPlatform } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { SidebarRightTabRegistry } from '@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tab-registry.ts'
@@ -142,28 +142,28 @@ describe('ui-sidebar-browser apply', () => {
     expect(typeof browser.mount).toBe('function')
   })
 
-  it.each(['macos', 'windows'] as const)('opens the resolved Browser target with the %s default and releases the shortcut', async (platform) => {
+  it.each(['macos', 'windows'] as const)('opens the resolved Browser target from its command without a default key on %s', async (platform) => {
     const h = await boot(platform)
     try {
-      expect(h.registry.catalog.getSnapshot()[0]?.keys).toEqual(platform === 'macos' ? ['⌘', 'T'] : ['Ctrl', '+', 'T'])
+      expect(h.registry.catalog.getSnapshot()[0]?.binding).toBeNull()
       expect(h.tabs.get(BROWSER_KIND)?.guide?.[0]?.commandId).toBe('browser.new')
       const gesture = { code: 'KeyT', control: platform === 'windows', meta: platform === 'macos',
         alt: false, shift: false, repeat: false, composing: false, defaultPrevented: false }
       const context = { region: 'page' as const, modal: null, target: null }
-      const consume = vi.fn()
-      expect(h.registry.dispatch(gesture, context, consume).status).toBe('handled')
+      expect(h.registry.dispatch(gesture, context, vi.fn()).status).toBe('pass')
+      expect(h.sidebar.openTabFromTarget).not.toHaveBeenCalled()
+      h.registry.invoke('browser.new' as ShortcutCommandId, context)
       expect(h.sidebar.openTabFromTarget).toHaveBeenCalledExactlyOnceWith('browser', h.target)
-      h.registry.dispatch({ ...gesture, repeat: true }, context, consume)
-      expect(h.sidebar.openTabFromTarget).toHaveBeenCalledOnce()
       h.sidebar.commandTarget.mockReturnValue(undefined)
-      expect(h.registry.dispatch(gesture, context, consume).status).toBe('blocked')
+      h.registry.invoke('browser.new' as ShortcutCommandId, context)
+      expect(h.sidebar.openTabFromTarget).toHaveBeenCalledOnce()
     } finally { await h.fiber.dispose() }
     expect(h.registry.catalog.getSnapshot()).toEqual([])
   })
 
-  it('publishes the macOS Web Browser default', async () => {
+  it('publishes no macOS Web Browser default', async () => {
     const h = await boot('macos', 'web')
-    try { expect(h.registry.catalog.getSnapshot()[0]?.binding).toEqual({ code: 'KeyT', modifiers: ['alt', 'meta'] }) }
+    try { expect(h.registry.catalog.getSnapshot()[0]?.binding).toBeNull() }
     finally { await h.fiber.dispose() }
   })
 

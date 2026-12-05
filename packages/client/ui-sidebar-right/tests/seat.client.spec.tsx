@@ -386,9 +386,8 @@ describe('RightbarSeat presentation', () => {
     const focusedPane = () => document.activeElement?.getAttribute('data-dockkit-pane')
       ?? document.activeElement?.getAttribute('data-dockkit-float')
     const close = (): void => {
-      act(() => { registry.dispatch({ code: 'KeyW', meta: platform === 'macos', control: platform === 'windows',
-        alt: false, shift: false, repeat: false, composing: false, defaultPrevented: false },
-      { target: document.activeElement, region: 'page', modal: null }, vi.fn()) })
+      act(() => { registry.invoke('page.close' as ShortcutCommandId,
+        { target: document.activeElement, region: 'page', modal: null }) })
     }
     const composer = document.createElement('textarea')
     h.view.container.append(composer)

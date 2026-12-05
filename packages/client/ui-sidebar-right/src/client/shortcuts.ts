@@ -1,5 +1,5 @@
 /** Sidebar-owned commands resolved against the currently mounted page. */
-import type { Shortcuts, ShortcutBinding, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { Shortcuts, ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-locale/client'
 import { closeTopModal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SidebarRightController } from './service.ts'
@@ -26,13 +26,7 @@ export function registerSidebarShortcuts(shortcuts: Pick<Shortcuts, 'register' |
   }
   const disposers = [shortcuts.register({
     id: 'sidebar.right.toggle' as ShortcutCommandId, label: () => t('command.toggle'), aliases: ['right sidebar', 'toggle right panel'],
-    defaults: {
-      'desktop:macos': { code: 'KeyB', modifiers: ['primary', 'alt'] },
-      'desktop:windows': { code: 'KeyB', modifiers: ['primary', 'alt'] },
-      'desktop:linux': { code: 'KeyB', modifiers: ['primary', 'alt'] },
-      'web:macos': { code: 'KeyB', modifiers: ['primary', 'shift'] },
-      'web:windows': { code: 'KeyB', modifiers: ['primary', 'shift'] },
-    },
+    defaults: {},
     regions: ['page', 'editable', 'terminal'], modals: [],
     resolve: () => {
       const target = sidebar.commandTarget(null)
@@ -41,13 +35,10 @@ export function registerSidebarShortcuts(shortcuts: Pick<Shortcuts, 'register' |
     },
   })]
   for (const kind of ['split', 'fullscreen'] as const) {
-    const binding: ShortcutBinding = kind === 'split' ? { code: 'Backslash', modifiers: ['primary'] }
-      : { code: 'Enter', modifiers: ['primary', 'alt'] }
     disposers.push(shortcuts.register({
       id: (kind === 'split' ? 'pane.split' : 'pane.fullscreen.toggle') as ShortcutCommandId,
       label: () => t(kind === 'split' ? 'dock.splitPane' : 'command.fullscreen'), aliases: [kind, 'panel'],
-      defaults: { 'desktop:macos': binding, 'desktop:windows': binding, 'desktop:linux': binding,
-        'web:macos': binding, 'web:windows': binding },
+      defaults: {},
       regions: ['page', 'editable', 'terminal'], modals: [],
       resolve: ({ target: element }) => {
         const target = sidebar.focusedTarget(element)
@@ -63,12 +54,9 @@ export function registerSidebarShortcuts(shortcuts: Pick<Shortcuts, 'register' |
     }))
   }
   for (const kind of ['close', 'refresh'] as const) {
-    const desktop: ShortcutBinding = { code: kind === 'close' ? 'KeyW' : 'KeyR', modifiers: ['primary'] }
-    const web: ShortcutBinding = { ...desktop, modifiers: ['primary', 'alt'] }
     disposers.push(shortcuts.register({
       id: `page.${kind}` as ShortcutCommandId, label: () => t(`command.${kind}`), aliases: [kind, 'page'],
-      defaults: { 'desktop:macos': desktop, 'desktop:windows': desktop, 'desktop:linux': desktop,
-        'web:windows': web, ...(kind === 'close' ? { 'web:macos': web } : {}) },
+      defaults: {},
       regions: ['page', 'editable', 'terminal'], modals: kind === 'close' ? ['settings', 'shortcuts', 'platform', 'other'] : [],
       resolve: ({ target: element, source, modal }) => {
         // The Platform page layer registers no close action, so Close page acts as on a page and Desktop closes the window.

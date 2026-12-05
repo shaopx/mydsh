@@ -46,14 +46,7 @@ export function apply(ctx: Context): void {
   ctx.slots.inject('shell.overlay', () => {
     const disposeCommand = ctx.shortcuts.register({
       id: 'shortcuts.open' as ShortcutCommandId, label: () => t('open'), aliases: ['shortcuts', 'keyboard shortcuts'],
-      defaults: {
-        'desktop:macos': { code: 'Slash', modifiers: ['primary'] },
-        'desktop:windows': { code: 'Slash', modifiers: ['primary'] },
-        'desktop:linux': { code: 'Slash', modifiers: ['primary'] },
-        'web:macos': { code: 'Slash', modifiers: ['primary'] },
-        'web:windows': { code: 'Slash', modifiers: ['primary'] },
-        'web:linux': { code: 'Slash', modifiers: ['primary'] },
-      },
+      defaults: {},
       regions: ['page', 'editable', 'terminal'], modals: ['settings', 'shortcuts'],
       resolve: ({ modal }) => {
         if (modal !== null && modal !== 'settings' && modal !== 'shortcuts') return { status: 'blocked', reason: 'modal' }

@@ -46,13 +46,7 @@ export function apply(ctx: Context): void {
   ctx.inject(['shortcuts'], (ctx) => {
     ctx.effect(() => ctx.shortcuts.register({
       id: 'browser.new' as ShortcutCommandId, label: () => t('guide.title'), aliases: ['browser', 'new browser tab'],
-      defaults: {
-        'desktop:macos': { code: 'KeyT', modifiers: ['primary'] },
-        'desktop:windows': { code: 'KeyT', modifiers: ['primary'] },
-        'desktop:linux': { code: 'KeyT', modifiers: ['primary'] },
-        'web:macos': { code: 'KeyT', modifiers: ['primary', 'alt'] },
-        'web:windows': { code: 'KeyT', modifiers: ['primary', 'alt'] },
-      },
+      defaults: {},
       // Each tab plugin owns its command's availability, localized refusal, and tab kind.
       /* jscpd:ignore-start */
       regions: ['page', 'editable', 'terminal'], modals: [],
