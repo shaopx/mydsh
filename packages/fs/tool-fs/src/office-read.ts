@@ -62,6 +62,7 @@ async function readWorkbook(bytes: Uint8Array, suffix: string): Promise<Iterable
         if (row !== -1) yield cell.r === row ? '\t' : '\n'
         row = cell.r
         const value = sheet[cell.address]
+        if (value === undefined) continue
         yield cell.address + '=' + JSON.stringify(value.w ?? value.v ?? (value.f ? '=' + value.f : ''))
       }
       if (row !== -1) yield '\n'
