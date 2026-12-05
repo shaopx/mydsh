@@ -5,7 +5,9 @@ description: Read, create, edit, and validate Excel workbooks, data, and formula
 
 # Excel workbooks
 
-Use `openpyxl` and `pandas` unless an explicit user or applicable AGENTS.md requirement names another library. Run Python as described in the Python environment section below.
+When Office reading is enabled, use `read` for sheet names and cell values, including legacy XLS. Page through larger results with `offset` and `limit`.
+
+For calculations and workbook edits, use `openpyxl` and `pandas` unless an explicit user or applicable AGENTS.md requirement names another library. Run Python as described in the Python environment section below.
 
 Keep scripts, working files, and outputs in the task workspace. The runtime and skill directory are shared read-only resources. Save to a new workbook unless the user requests an in-place edit.
 

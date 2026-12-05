@@ -5,6 +5,8 @@ description: Create, read, edit, and validate Word documents (.docx).
 
 # Word documents
 
+When Office reading is enabled, use `read` for Word body text, including legacy DOC.
+
 Use `python-docx` for DOCX creation and ordinary edits unless an explicit user or applicable AGENTS.md requirement names another library. Run Python as described in the Python environment section below.
 
 Keep scripts, intermediate files, and final documents in the workspace; runtime and skill resources are read-only. Use the requested language and preserve the document's design unless a redesign is requested.
