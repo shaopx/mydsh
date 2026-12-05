@@ -33,7 +33,9 @@
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
     "src",
-    "lib/office-read-settings.js"
+    "lib/office-read-settings.js",
+    "vendor/xlsx/xlsx.mjs",
+    "vendor/xlsx/LICENSE"
   ],
   "license": "MIT",
   "dependencies": {
@@ -43,8 +45,7 @@
     "@deepseek-ai/dsh-util-code-language": "workspace:*",
     "@deepseek-ai/dsh-fs-patch": "workspace:*",
     "@deepseek-ai/dsh-util-values": "workspace:*",
-    "word-extractor": "1.0.4",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+    "word-extractor": "1.0.4"
   },
   "peerDependencies": {
     "@deepseek-ai/dsh-attachment": "workspace:*",

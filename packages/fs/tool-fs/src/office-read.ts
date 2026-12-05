@@ -1,6 +1,19 @@
 /** Extract line-oriented workbook rows and Word body text from authorized provider bytes. */
 import { FsError } from '@deepseek-ai/dsh-fs'
-import type { WorkBook } from 'xlsx'
+
+/** SheetJS lives in the package so the desktop runtime does not install a URL dependency. */
+const SHEETJS = new URL('../vendor/xlsx/xlsx.mjs', import.meta.url)
+
+interface OfficeCell {
+  w?: string
+  v?: unknown
+  f?: string
+}
+
+interface OfficeBook {
+  SheetNames: string[]
+  Sheets: Record<string, Record<string, OfficeCell> | undefined>
+}
 
 /** Identify an Office format from its filename.
  * @param path Provider path, with either separator convention.
@@ -11,8 +24,17 @@ export function officeSuffix(path: string): string | undefined {
 }
 
 async function readWorkbook(bytes: Uint8Array, suffix: string): Promise<Iterable<string>> {
-  const { read, utils } = await import('xlsx')
-  let book: WorkBook
+  interface SheetJs {
+    read: (data: Uint8Array | string, options: {
+      type: string
+      raw?: boolean
+      FS?: string
+      cellFormula?: boolean
+    }) => OfficeBook
+    utils: { decode_cell: (address: string) => { r: number; c: number } }
+  }
+  const { read, utils } = (await import(SHEETJS.href)).default as SheetJs
+  let book: OfficeBook
   if (['csv', 'cvs', 'tsv'].includes(suffix)) {
     let source: string
     if (bytes[0] === 0xff && bytes[1] === 0xfe) {
