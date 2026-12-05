@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import OfficeReadSettings from '../src/office-read-settings.ts'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 /**
  * Consumer API tests over a fake provider and the real policy collaborator: schemas,
@@ -141,6 +143,43 @@ function call(ctx: Context, name: string, args: unknown, agent?: object) {
 function text(result: { content: { type: string; text?: string }[] }): string {
   return result.content.filter(b => b.type === 'text').map(b => b.text).join('')
 }
+
+describe('automatic Office reading', () => {
+  it.each([
+    ['../../../../scripts/fixtures/office-render/color-blocks.xlsx', 'Sheet "Render"', 'B2="render 123"'],
+    ['../../../../apps/web/tests/fixtures/office/preview.xls', 'Sheet "Preview"', 'Office preview 中文文档'],
+    ['../../../../scripts/fixtures/office-render/color-blocks.docx', 'RED', 'Office render content 123'],
+    ['../../../../apps/web/tests/fixtures/office/preview.doc', 'Office preview', '中文文档'],
+  ])('extracts provider bytes through read for %s', async (source, first, last) => {
+    const { ctx, fs } = await setup()
+    try {
+      const file = '中文/测试.' + source.split('.').pop()!.toUpperCase()
+      fs.files.set('key:' + file, 'fixture')
+      await ctx.plugin(OfficeReadSettings, { enabled: true })
+      vi.spyOn(fs, 'readBytes').mockResolvedValue(await readFile(new URL(source, import.meta.url)))
+      const result = await call(ctx, 'read', { file_path: file })
+      expect(result.isError).toBeFalsy()
+      expect(text(result)).toContain(first)
+      expect(text(result)).toContain(last)
+      expect(fs.readBytes).toHaveBeenCalledOnce()
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('preserves CSV identifiers, pages extracted rows and leaves unrelated binaries on the ordinary read path', async () => {
+    const { ctx, fs } = await setup()
+    try {
+      fs.files.set('key:data.csv', '标识,说明\n001,"a,b"')
+      const ordinary = await call(ctx, 'read', { file_path: 'data.csv' })
+      expect(text(ordinary)).toContain('1: 标识,说明')
+      await ctx.plugin(OfficeReadSettings, { enabled: true })
+      const result = await call(ctx, 'read', { file_path: 'data.csv', offset: 3, limit: 1 })
+      expect(text(result)).toContain('3: A2="001"\tB2="a,b"')
+      fs.files.set('key:model.pkl', 'fixture')
+      vi.spyOn(fs, 'readText').mockRejectedValue(new FsError('binary file', 'FS_NOT_TEXT'))
+      expect((await call(ctx, 'read', { file_path: 'model.pkl' })).isError).toBe(true)
+    } finally { await ctx.fiber.dispose() }
+  })
+})
 
 describe('current directory resolution', () => {
   it('uses the directory service and keeps non-agent provider defaults', async () => {

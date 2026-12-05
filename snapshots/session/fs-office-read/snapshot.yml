@@ -1,0 +1,8 @@
+version: 1
+scenario: fs-office-read
+profile: headless
+composition: default
+recording: authored
+header:
+  class: fs-office-read
+  pin: true

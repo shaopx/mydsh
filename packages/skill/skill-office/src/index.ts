@@ -1,5 +1,6 @@
 /** Bundled Office workflows and filesystem resources for document authoring and operations. */
 
+import type {} from '@deepseek-ai/dsh-shell-env'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -133,8 +134,11 @@ export function apply(ctx: Context, config: ResolvedConfig): void {
         control.invalidate()
         return undefined
       }
+      const pythonGuide = ctx.get('shellEnv')?.preferredPython === undefined
+        ? PYTHON_ENVIRONMENT_SECTIONS[config.pythonEnvironment]
+        : 'Run Python scripts with the interpreter selected in General settings: use python in the bash or pwsh tool.'
       const content = read.content
-        + (PYTHON_SKILLS.includes(candidate.name) ? `\n\n## Python environment\n\n${PYTHON_ENVIRONMENT_SECTIONS[config.pythonEnvironment]}` : '')
+        + (PYTHON_SKILLS.includes(candidate.name) ? `\n\n## Python environment\n\n${pythonGuide}` : '')
       return { ...summary, content }
     },
   }))

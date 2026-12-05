@@ -25,6 +25,8 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
+General settings → Python executable directory selects the interpreter for new agent Bash and PowerShell calls. Select the folder containing python.exe on Windows or python3/python on macOS and Linux. Both shell command names use this executable. Reset restores the default environment.
+
 Load this plugin in any composition that mounts a model shell tool (`dsh-tool-bash` or `dsh-tool-pwsh`): each foreground or background shell call then runs with a freshly collected managed environment instead of whatever `DSH_*` values the process inherited.
 
 ### What every shell call receives

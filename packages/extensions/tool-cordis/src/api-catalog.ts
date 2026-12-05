@@ -2758,6 +2758,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'officeReadSettings',
+    summary: 'Live opt-in and source byte limit for extracting document text.',
+    description: 'Live opt-in and source byte limit for extracting document text.',
+    methods: [],
+  },
+  {
     key: 'otel',
     summary: 'Shared transport provider.',
     description: 'Shared transport provider. Mounting creates no queue, identity, or network connection.',

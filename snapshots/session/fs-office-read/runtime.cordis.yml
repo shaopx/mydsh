@@ -1,0 +1,5 @@
+- insert:
+    - id: office-read-settings
+      name: '@deepseek-ai/dsh-tool-fs/office-read-settings'
+      config:
+        enabled: true

@@ -619,6 +619,14 @@ Types: [SandboxExecutionPolicy](sandbox.zh.md)
 
 Source: [`packages/fs/fs/src/index.ts`](../../packages/fs/fs/src/index.ts)
 
+<a id="ctxofficereadsettings--officereadsettings"></a>
+
+### `ctx.officeReadSettings` — `OfficeReadSettings`
+
+Live opt-in and source byte limit for extracting document text.
+
+Source: [`packages/fs/tool-fs/src/office-read-settings.ts`](../../packages/fs/tool-fs/src/office-read-settings.ts)
+
 <a id="fs-events"></a>
 
 ### `fs/*` events

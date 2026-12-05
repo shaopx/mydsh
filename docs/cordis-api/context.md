@@ -9,7 +9,7 @@ Root and child dependency containers for Cordis plugins.
 
 A context is a proxy: normal property reads go through the service resolver, while `extend()`, `isolate()`, and `intercept()` create scoped child contexts without mutating their parent.
 
-[Source](../../vendor/cordis/src/context.ts#L42)
+[Source](../../vendor/cordis/src/context.ts#L53)
 
 ### ctx.extend(meta?)
 
@@ -34,7 +34,7 @@ The child prototypally inherits every property of this context; own properties o
 
 **Returns** a child context inheriting from this one.
 
-[Source](../../vendor/cordis/src/context.ts#L101)
+[Source](../../vendor/cordis/src/context.ts#L112)
 
 ### ctx.isolate(name, label?)
 
@@ -66,7 +66,7 @@ Below the returned context, reads and writes of the service `name` resolve again
 
 **Returns** a child context whose `name` service resolves in the new scope.
 
-[Source](../../vendor/cordis/src/context.ts#L126)
+[Source](../../vendor/cordis/src/context.ts#L137)
 
 ### ctx.intercept(name, config)
 
@@ -97,7 +97,7 @@ Plugins loaded under the returned context see `config` merged into the service's
 
 **Returns** a child context carrying the additional intercept entry.
 
-[Source](../../vendor/cordis/src/context.ts#L145)
+[Source](../../vendor/cordis/src/context.ts#L156)
 
 ### ctx.baseUrl
 
@@ -165,7 +165,7 @@ static readonly root: unique symbol
 
 Symbol key of the root context: `ctx[Context.root]` is the application's root context, shared by every child context.
 
-[Source](../../vendor/cordis/src/context.ts#L44)
+[Source](../../vendor/cordis/src/context.ts#L55)
 
 ### Context.effect
 
@@ -176,7 +176,7 @@ static readonly effect: unique symbol
 
 Symbol key under which a disposer exposes its EffectMeta diagnostics tree.
 
-[Source](../../vendor/cordis/src/context.ts#L46)
+[Source](../../vendor/cordis/src/context.ts#L57)
 
 ### Context.filter
 
@@ -187,7 +187,7 @@ static readonly filter: unique symbol
 
 Symbol key for a context's listener filter, consulted on every event dispatch.
 
-[Source](../../vendor/cordis/src/context.ts#L48)
+[Source](../../vendor/cordis/src/context.ts#L59)
 
 ### Context.isolate
 
@@ -198,7 +198,7 @@ static readonly isolate: unique symbol
 
 Symbol key of the isolation map: `ctx[Context.isolate]` maps each service name to its scope label.
 
-[Source](../../vendor/cordis/src/context.ts#L50)
+[Source](../../vendor/cordis/src/context.ts#L61)
 
 ### Context.intercept
 
@@ -209,7 +209,7 @@ static readonly intercept: unique symbol
 
 Symbol key of the intercept map: `ctx[Context.intercept]` maps each service name to its intercept metadata.
 
-[Source](../../vendor/cordis/src/context.ts#L52)
+[Source](../../vendor/cordis/src/context.ts#L63)
 
 ### Context.is(value)
 
@@ -234,7 +234,7 @@ Works across realms and across multiple copies of cordis, because the brand is k
 
 **Returns** `true` if `value` is a Cordis context, narrowing its type.
 
-[Source](../../vendor/cordis/src/context.ts#L63)
+[Source](../../vendor/cordis/src/context.ts#L74)
 
 ## Service store and mixins
 

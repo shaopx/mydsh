@@ -516,6 +516,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Forms project volatile Config fields from active profile entries and delegate validated edits to config-editor. Plugins consume their own Config references.',
   },
   {
+    key: 'officeReadSettings',
+    pkg: 'tool-fs',
+    title: 'Office reading preference',
+    mode: 'core',
+    consumers: ['tool-fs'],
+    note: 'Provides the live opt-in and input byte limit for workbook and Word text extraction.',
+  },
+  {
     key: 'subagentModelSelection',
     pkg: 'tool-subagent',
     title: 'Subagent model-selection preference',

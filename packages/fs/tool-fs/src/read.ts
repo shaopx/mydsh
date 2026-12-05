@@ -8,6 +8,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ToolArgsError, defineTool } from '@deepseek-ai/dsh-tools'
 import type { GenericCallView, ReadResultView, ToolResult } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-fs'
+import type {} from './office-read-settings.ts'
+import { officeSuffix, readOfficeText } from './office-read.ts'
 import { buildWindow, formatReadOutput, langFromPath, readMetaFromMeta } from './read-render.ts'
 import { resolveRegularReadTarget } from './read-target.ts'
 
@@ -71,7 +73,7 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps): void {
     order: ctx.systemPrompt.getSectionOrder('TOOL_READ'),
     text: ({ scope }) => ctx.tools.get('read', scope) === undefined
       ? ''
-      : 'Use the read tool — not shell commands like cat, sed, head, or tail — to inspect text files. Use offset and limit to read a line range or continue a large file.',
+      : 'Use the read tool — not shell commands like cat, sed, head, or tail — to inspect text files. Use offset and limit to read a line range or continue a large file.' + (ctx.get('officeReadSettings')?.byteLimit === undefined ? '' : ' Use read directly for Excel workbooks, CSV and Word documents. Offsets refer to extracted lines.'),
   })
 
   ctx.tools.register(defineTool({
@@ -142,9 +144,14 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps): void {
 
       // Stream when the file is large OR size is unknown, so a size-less backend
       // never buffers an arbitrarily large file.
-      const chunks = info.size === undefined || info.size >= caps.streamMinSize
-        ? await ctx.fs.streamText(target, exec.signal)
-        : [await ctx.fs.readText(target, exec.signal)]
+      const byteLimit = ctx.get('officeReadSettings')?.byteLimit
+      const suffix = officeSuffix(target.displayPath)
+      const office = byteLimit !== undefined && suffix !== undefined
+      const chunks = office
+        ? await readOfficeText(await ctx.fs.readBytes(target, exec.signal, byteLimit), suffix, target.displayPath)
+        : info.size === undefined || info.size >= caps.streamMinSize
+          ? await ctx.fs.streamText(target, exec.signal)
+          : [await ctx.fs.readText(target, exec.signal)]
       const window = await buildWindow(
         chunks,
         { offset: input.offset, limit: input.limit, maxLineLength: caps.maxLineLength, maxBytes: caps.maxBytes },
@@ -161,7 +168,7 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps): void {
       // read already succeeded; an fs/observed listener is contractually a
       // synchronous, side-effect-only recorder.
       // An EOF-only probe of a nonempty file did not inspect its current contents.
-      if (window.totalLines === 0 || input.offset <= window.totalLines) {
+      if (!office && (window.totalLines === 0 || input.offset <= window.totalLines)) {
         ctx.emit('fs/observed', target, { kind: 'present', version: info.version }, exec)
       }
       return outcome

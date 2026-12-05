@@ -42,6 +42,7 @@ import { CloseLabel, HeaderContent, TriggerContent } from './chrome.tsx'
 import { GeneralSection } from './GeneralSection.tsx'
 import { SettingsSectionView } from './SettingsSectionView.tsx'
 import { CurrentVersionRow } from './CurrentVersionRow.tsx'
+import { PythonDirectoryRow, type PythonDirectoryInjected } from './PythonDirectoryRow.tsx'
 import { DeveloperToolsRow, type DeveloperToolsRowInjected } from './DeveloperToolsRow.tsx'
 import { SettingsDocumentAction } from './SettingsDocumentAction.tsx'
 import type { SettingsDocumentActionInjected } from './SettingsDocumentAction.tsx'
@@ -98,6 +99,43 @@ export function apply(ctx: ClientContext): void {
       },
     }),
   }, DeveloperToolsRow))
+  const officeNamespace = 'office-read-settings'
+  ctx.effect(() => ctx.configForms.whileServed([officeNamespace], () => ctx.slots.inject('settings.general.item', () => {
+    const form = ctx.configForms.get<{ enabled: boolean }>(officeNamespace)
+    return ctx.slots.register({
+      name: 'settings.general.item', id: officeNamespace, order: 16, locale: NS,
+      inject: (): DeveloperToolsRowInjected => ({
+        preference: 'officeRead',
+        hooks: { developerTools: {
+          getSnapshot: () => form.getSnapshot().value?.enabled === true,
+          subscribe: listener => form.subscribe(listener),
+        } },
+        setEnabled: async (enabled) => {
+          if (!await form.set('enabled', enabled)) throw new Error('Office read setting was rejected')
+        },
+      }),
+    }, DeveloperToolsRow)
+  })), 'ui-settings-general: office readers')
+  ctx.remoteAccess.whenAccess('directoryPicker/pick', () => ctx.configForms.whileServed(['shell-env'], () =>
+    ctx.slots.inject('settings.general.item', () => {
+      const form = ctx.configForms.get<{ pythonDirectory: string }>('shell-env')
+      return ctx.slots.register({
+        name: 'settings.general.item', id: 'python-directory', order: 17, locale: NS,
+        inject: (): PythonDirectoryInjected => ({
+          hooks: { form },
+          pick: async () => {
+            type DirectoryPicker = { pick(): Promise<string | null> }
+            const host = globalThis as typeof globalThis & { __DSH_DIRECTORY_PICKER__?: DirectoryPicker }
+            const desktop = host.__DSH_DIRECTORY_PICKER__
+            if (desktop) return desktop.pick()
+            const result = await ctx.remote.directoryPicker.pick()
+            if (!result.ok) throw new Error(result.error.message)
+            return result.value
+          },
+          save: path => form.set('pythonDirectory', path),
+        }),
+      }, PythonDirectoryRow)
+    })))
   // Version information follows the core preferences.
   ctx.slots.inject('settings.general.item', () => ctx.slots.register({
     name: 'settings.general.item', id: 'current-version', order: 100, locale: NS,

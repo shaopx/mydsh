@@ -58,6 +58,15 @@ describe('ShellEnvRegistry', () => {
     })
   })
 
+  it('publishes the configured executable for each new command', async () => {
+    const ctx = new Context()
+    const directory = join(homedir(), 'Python 测试')
+    try {
+      await ctx.plugin(BashEnvPlugin, { pythonDirectory: directory })
+      expect(ctx.shellEnv.collect(execution()).DSH_PYTHON).toBe(join(directory, process.platform === 'win32' ? 'python.exe' : 'python'))
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('omits the Node executable inside a single-executable application', () => {
     vi.spyOn(process, 'getBuiltinModule').mockReturnValue({ isSea: () => true })
     expect(new ShellEnvRegistry(new Context()).collect(execution())).not.toHaveProperty('DSH_NODE_EXECUTABLE')
@@ -94,7 +103,7 @@ describe('ShellEnvRegistry', () => {
 
     vi.stubEnv('DSH_HOME', undefined)
     const fromDefault = new ShellEnvRegistry(new Context())
-    expect(fromDefault.collect(execution()).DSH_HOME).toBe(join(homedir(), '.dsh'))
+    expect(fromDefault.collect(execution()).DSH_HOME).toBe(join(homedir(), '.mydsh'))
   })
 
   it('collects declared contributor variables and omits unavailable values', () => {

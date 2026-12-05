@@ -25,6 +25,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
+在通用设置的“Python 程序目录”中，Windows 选择包含 python.exe 的文件夹，macOS 和 Linux 选择包含 python3 或 python 的目录。后续普通 Bash 和 PowerShell 工具调用中的 python 和 python3 均使用该解释器。点击“恢复默认”可清除选择。
+
 在任何挂载模型 shell 工具（`dsh-tool-bash` 或 `dsh-tool-pwsh`）的组合中加载本插件：此后每次前台或后台 shell 调用都会运行在新收集的受管环境中，而不是进程继承来的任意 `DSH_*` 值。
 
 ### 每次 shell 调用都会收到什么

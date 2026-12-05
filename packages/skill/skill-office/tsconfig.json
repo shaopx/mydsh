@@ -17,6 +17,7 @@
     {
       "path": "../../../vendor/schemastery"
     },
+    { "path": "../../shell/shell-env" },
     {
       "path": "../skill"
     }

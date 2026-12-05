@@ -8,8 +8,9 @@
  * @module @deepseek-ai/dsh-shell-env
  */
 
-import { dirname } from 'node:path'
-import { Service, type Context } from '@deepseek-ai/cordis'
+import { existsSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { Service, type Context, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { DSH_ENV_PREFIX } from '@deepseek-ai/dsh-shell'
 import type { DshEnvironment, DshEnvironmentKey } from '@deepseek-ai/dsh-shell'
@@ -34,11 +35,14 @@ export const inject: string[] = []
 export interface Config {
   /** DeepSeek Harness home directory exposed as `DSH_HOME`; defaults to `$DSH_HOME` or `~/.dsh`. */
   dshHome?: string
+  /** Selected directory containing the Python executable. Empty uses the shell default. */
+  pythonDirectory?: Volatile<string>
 }
 
 /** Runtime configuration schema for the shell-env plugin. */
-export const Config: z<Config> = z.object({
+export const Config = z.object({
   dshHome: z.string(),
+  pythonDirectory: z.string().pattern(/^(?:$|\/|[A-Za-z]:[\\/]|\\\\)/u).default('').volatile(),
 })
 
 /** Model-visible metadata for one managed `DSH_*` environment variable. */
@@ -81,6 +85,7 @@ const DSH_INSTALL_DIR_KEY = `${DSH_ENV_PREFIX}INSTALL_DIR` as const
 const DSH_NODE_EXECUTABLE_KEY = `${DSH_ENV_PREFIX}NODE_EXECUTABLE` as const
 const RESERVED_BASH_ENV_KEYS = new Set<DshEnvironmentKey>([
   DSH_HOME_ENV,
+  'DSH_PYTHON',
   DSH_SHELL_KEY,
   DSH_SESSION_ID_KEY,
   DSH_PROFILE_KEY,
@@ -108,9 +113,18 @@ export class ShellEnvRegistry extends Service {
    * @param ctx - Cordis context that owns the service and registrations.
    * @param config - home-directory configuration for the built-in variables.
    */
-  constructor(ctx: Context, config: Config = {}) {
+  constructor(ctx: Context, private readonly config: Config = {}) {
     super(ctx, 'shellEnv')
     this.dshHome = resolveDshHome(config.dshHome)
+  }
+
+  /** Absolute interpreter selected in settings. A missing executable fails at Python invocation. */
+  get preferredPython(): string | undefined {
+    const directory = this.config.pythonDirectory?.get()
+    if (!directory) return undefined
+    if (process.platform === 'win32') return join(directory, 'python.exe')
+    const python3 = join(directory, 'python3')
+    return existsSync(python3) ? python3 : join(directory, 'python')
   }
 
   /**
@@ -170,6 +184,8 @@ export class ShellEnvRegistry extends Service {
     // browser worker image answers no `node:sea`, so the module is looked up at run time.
     const sea = process.getBuiltinModule('node:sea') as typeof import('node:sea') | undefined
     if (sea === undefined || !sea.isSea()) values[DSH_NODE_EXECUTABLE_KEY] = process.execPath
+    const python = this.preferredPython
+    if (python !== undefined) values.DSH_PYTHON = python
     if (execution.agent !== undefined) {
       values[DSH_SESSION_ID_KEY] = execution.agent.session.header.id
     }

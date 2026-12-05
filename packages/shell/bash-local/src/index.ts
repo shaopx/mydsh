@@ -128,7 +128,9 @@ export class LocalBashExecutor extends ShellExecutor {
     const stdoutMaxBytes = request.stdoutMaxBytes ?? this.config.maxOutputBytes.get()
     assertPositiveFinite('request.stdoutMaxBytes', stdoutMaxBytes)
     return {
-      command: request.command,
+      command: request.dshEnv?.DSH_PYTHON
+        ? 'python() { "$DSH_PYTHON" "$@"; }; python3() { "$DSH_PYTHON" "$@"; };\n' + request.command
+        : request.command,
       workdir: request.workdir ?? this.config.cwd.get() ?? process.cwd(),
       timeoutMs,
       onExpiry: request.onExpiry ?? 'kill',

@@ -62,6 +62,21 @@ describe('LocalBashExecutor.run', () => {
     expect(result.timeoutMs).toBe(5_000)
   })
 
+  it('runs both Python command names through the configured interpreter path', async () => {
+    const { ctx, bash } = await setup()
+    const directory = mkdtempSync(join(tmpdir(), 'python 测试 '))
+    try {
+      const interpreter = join(directory, 'python3')
+      writeFileSync(interpreter, '#!/bin/sh\nprintf "%s\\n" "$1"\n', { mode: 0o755 })
+      const result = await run(bash, bash.resolve({ command: 'python one && python3 two', dshEnv: { DSH_PYTHON: interpreter } }))
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout.text).toBe('one\ntwo\n')
+    } finally {
+      await ctx.fiber.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('uses config cwd, overridable per call', async () => {
     const { bash } = await setup({ cwd: '/tmp' })
     const fromConfig = await run(bash, bash.resolve({ command: 'pwd' }))

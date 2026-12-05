@@ -105,6 +105,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   fileUploads: 'attachment.md',
   fileReferences: 'session-reference.md',
   fs: 'filesystem.md',
+  officeReadSettings: 'filesystem.md',
   goals: 'goal.md',
   schedule: 'schedule.md',
   inspector: 'extensions.md',
